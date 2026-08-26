@@ -4,7 +4,7 @@ use pong_rs::settings::settings::{init_settings, SETTINGS};
 use pong_rs::web_service_config::web_service_config;
 use robotech::env::init_env;
 use robotech::log::log::init_log;
-use robotech::web_server::start_web_server;
+use robotech::web_server::setup_web_server;
 
 /// 网络监控工具
 ///
@@ -49,7 +49,7 @@ async fn main() -> std::io::Result<()> {
 
     // 启动Web服务
     let web_server_settings = SETTINGS.get().unwrap().web_server.clone();
-    start_web_server(web_server_settings, web_service_config).await;
+    setup_web_server(web_server_settings, web_service_config).await;
 
     info!("退出程序");
     Ok(())
