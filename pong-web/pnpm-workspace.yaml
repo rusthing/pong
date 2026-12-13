@@ -1,0 +1,6 @@
+# 单包工程也必须有 packages，否则 pnpm 会拒绝执行任何 script。
+packages:
+  - .
+
+allowBuilds:
+  esbuild: true

@@ -1,0 +1,41 @@
+# pong-svr 本地示例配置；生产秘密应由配置中心或环境变量注入。
+profile = "dev"
+
+[db]
+url = "postgresql://pong:pong@localhost:5432/pong"
+
+[web]
+port = 9016
+
+[redis]
+url = "redis://:xxxxxxxx@127.0.0.1:6379"
+
+[micro-svc]
+svc-name = "pong-svr"
+
+[micro-svc.consul]
+base-url = "http://127.0.0.1:8500"
+
+[micro-svc.consul.registry]
+
+# 接入 jobx 时启用；未配置时后续扫描计划无法登记。
+[api.jobx]
+type = "MicroSvc"
+svc-name = "jobx-svr"
+timeout = "3s"
+
+# 报警中心。只做探测管理时可暂时删除本段；配置后启动会校验事件目录。
+[api.alarm]
+type = "MicroSvc"
+svc-name = "alarm-svr"
+timeout = "800ms"
+
+[pong]
+job-group-name = "网络拨测中心"
+executor-code = "pong.scan"
+scan-tick-ms = 5000
+concurrency = 8
+history-retention-days = 7
+alarm-sync-timeout-ms = 5000
+# 32 字节 base64；本地联调自行生成，禁止把真实密钥提交到仓库。
+secret-key = ""

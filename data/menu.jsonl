@@ -1,0 +1,5 @@
+{"a":"pong","t":"001","c":"overview","n":"概览","p":"/","cp":"overview","lt":1,"ic":"gauge","v":true,"k":false,"en":true,"rm":null}
+{"a":"pong","t":"002","c":"targets","n":"拨测目标","p":"/targets","cp":"targets","lt":1,"ic":"radio-tower","v":true,"k":false,"en":true,"rm":null}
+{"a":"pong","t":"003","c":"groups","n":"目标分组","p":"/groups","cp":"groups","lt":1,"ic":"folder-tree","v":true,"k":false,"en":true,"rm":null}
+{"a":"pong","t":"004","c":"runs","n":"运行记录","p":"/runs","cp":"runs","lt":1,"ic":"history","v":true,"k":false,"en":true,"rm":null}
+{"a":"pong","t":"005","c":"notify","n":"通知设置","p":"/notify","cp":"notify","lt":1,"ic":"bell","v":true,"k":false,"en":true,"rm":null}

@@ -1,0 +1,10 @@
+{
+  "app": "pong",
+  "components": [
+    "groups",
+    "notify",
+    "overview",
+    "runs",
+    "targets"
+  ]
+}

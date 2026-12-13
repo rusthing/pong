@@ -1,0 +1,23 @@
+level = "debug"
+
+[modules]
+"h2::codec" = "info"
+"h2::proto" = "info"
+"tower::buffer" = "info"
+"hyper_util::client" = "info"
+"reqwest::connect" = "info"
+"robotech::cfg::cfg_utils" = "error"
+# 热更新会把 changed map 的新值原样打印，其中包含 pong.secret-key；
+# 关闭该模块 INFO 明细，保留 WARN/ERROR。
+"robotech::app::app_utils" = "warn"
+# 连接配置的 Debug 包含数据库/Redis URL 与口令，只保留告警和错误。
+"robotech::db::db_utils" = "warn"
+"robotech::redis::redis_config" = "warn"
+# api_client 宏会把完整 apis_config/changed 打到 INFO，可能包含 Token、
+# Basic/Bearer 私钥以及与本客户端无关的 db.url 口令；只保留 WARN/ERROR。
+"alarm_api_client" = "warn"
+"jobx_api_client" = "warn"
+"pong_svr::main" = "info"
+"robotech::micro_svc::hub_client::hub_client" = "error"
+"robotech::web::server::web_server_utils" = "warn"
+"sqlx::query" = "warn"

@@ -1,0 +1,135 @@
+.pong-federated {
+  height: 100%;
+  min-height: 100%;
+  overflow: auto;
+  background: var(--pong-bg);
+}
+
+.pong-federated .pong-layout {
+  min-height: 100%;
+}
+
+.pong-federated {
+  /* 当前 kit 组件使用 --color-*；与下面的 --pong-* 同步到 uiam 令牌。 */
+  --color-canvas: var(--body-bg, #f4f5f7);
+  --color-surface: var(--surface-strong, #ffffff);
+  --color-sunken: var(--surface-sunken, #fafbfc);
+  --color-line: var(--line, #e3e6eb);
+  --color-line-strong: var(--line-strong, #cbd1da);
+  --color-ink: var(--ink, var(--t1, #191c21));
+  --color-ink-soft: var(--ink-soft, var(--t2, #4a505a));
+  --color-muted: var(--ink-mute, var(--t3, #7c828d));
+  --color-accent: var(--accent, #1f4f9e);
+  --color-accent-strong: var(--accent, #143a7a);
+  --color-accent-soft: var(--accent-soft, #eaf0fb);
+  --color-danger: var(--danger, #b3392e);
+  --color-danger-soft: var(--danger-soft, #fbebe9);
+  --color-warn: var(--warn, #a2670a);
+  --color-warn-soft: var(--warn-soft, #fbf1e0);
+  --color-success: var(--ok, #157a4a);
+  --color-success-soft: var(--ok-soft, #e7f4ec);
+  --color-info: var(--accent, #2a5bd7);
+  --color-info-soft: var(--accent-soft, #eaeffd);
+  --color-violet: #6344c6;
+  --color-violet-soft: #efeafc;
+  --color-row-hover: var(--surface-hover, #eef2f8);
+  --color-group-head: var(--surface-sunken, #f1f4f9);
+  --color-guide: var(--line-strong, #d6dbe3);
+  --color-focus: var(--accent, #1f4f9e);
+  --pong-bg: var(--canvas, var(--body-bg, #f5f7fa));
+  --pong-border: var(--line, #e6e9ef);
+  --pong-border-strong: var(--line-strong, #d4dae3);
+  --pong-text: var(--ink, var(--t1, #1f2430));
+  --pong-text-secondary: var(--ink-soft, var(--t2, #344054));
+  --pong-muted: var(--ink-mute, var(--t3, #667085));
+  --pong-surface: var(--surface-strong, #ffffff);
+  --pong-surface-raised: var(--win-bg, var(--surface-strong, #ffffff));
+  --pong-surface-subtle: var(--surface-sunken, #fbfcfe);
+  --pong-surface-muted: var(--surface-sunken, #f6f8fa);
+  --pong-surface-hover: var(--surface-hover, #f8fbff);
+  --pong-border-soft: var(--line-soft, #edf0f5);
+  --pong-border-dashed: var(--line-strong, #d9e2ef);
+  --pong-accent: var(--brand, var(--accent, #1677ff));
+  --pong-accent-soft: var(--brand-soft, var(--accent-soft, #eef4ff));
+  --pong-accent-border: var(--brand-line, #d6e4ff);
+  --pong-group-border: var(--line, #e2e8f2);
+  --pong-group-bg: var(--surface-hover, #f8fbff);
+  --pong-group-depth-bg: var(--surface-sunken, #fcfaff);
+  --pong-group-depth-border: #b37feb;
+  --pong-danger: var(--danger, #cf1322);
+  --pong-danger-soft: var(--danger-soft, #fff2f0);
+  --pong-code-text: var(--ink, var(--t1, #24292f));
+  color: var(--pong-text);
+  color-scheme: light;
+}
+
+.pong-federated[data-theme='dark'] {
+  --color-canvas: var(--body-bg, #1a1a1e);
+  --color-surface: var(--surface-strong, #26262c);
+  --color-sunken: rgba(255, 255, 255, 0.06);
+  --color-line: var(--line, rgba(255, 255, 255, 0.085));
+  --color-line-strong: var(--line-strong, rgba(255, 255, 255, 0.15));
+  --color-ink: var(--ink, var(--t1, #f4f4f7));
+  --color-ink-soft: var(--ink-soft, var(--t2, #c3c3ca));
+  --color-muted: var(--ink-mute, var(--t3, #8b8b93));
+  --color-accent: var(--accent, #4096ff);
+  --color-accent-strong: #7db5ff;
+  --color-accent-soft: var(--accent-soft, rgba(10, 132, 255, 0.2));
+  --color-danger: var(--danger, #ff8b81);
+  --color-danger-soft: var(--danger-soft, rgba(255, 69, 58, 0.17));
+  --color-warn: var(--warn, #f5c25c);
+  --color-warn-soft: var(--warn-soft, rgba(255, 159, 10, 0.17));
+  --color-success: var(--ok, #5fdc96);
+  --color-success-soft: var(--ok-soft, rgba(52, 199, 89, 0.17));
+  --color-info: #7db5ff;
+  --color-info-soft: rgba(10, 132, 255, 0.17);
+  --color-violet: #c084fc;
+  --color-violet-soft: rgba(179, 127, 235, 0.17);
+  --color-row-hover: var(--surface-hover, rgba(10, 132, 255, 0.14));
+  --color-group-head: rgba(255, 255, 255, 0.085);
+  --color-guide: var(--line-strong, rgba(255, 255, 255, 0.15));
+  --color-focus: var(--accent, #4096ff);
+  --pong-bg: var(--canvas, var(--body-bg, #1a1a1e));
+  --pong-border: var(--line, rgba(255, 255, 255, 0.085));
+  --pong-border-strong: var(--line-strong, rgba(255, 255, 255, 0.15));
+  --pong-text: var(--ink, var(--t1, #f4f4f7));
+  --pong-text-secondary: var(--ink-soft, var(--t2, #c3c3ca));
+  --pong-muted: var(--ink-mute, var(--t3, #8b8b93));
+  --pong-surface: var(--surface-strong, #26262c);
+  --pong-surface-raised: var(--win-bg, var(--surface-strong, #212126));
+  --pong-surface-subtle: var(--surface-sunken, rgba(255, 255, 255, 0.06));
+  --pong-surface-muted: rgba(255, 255, 255, 0.075);
+  --pong-surface-hover: var(--surface-hover, rgba(10, 132, 255, 0.14));
+  --pong-border-soft: var(--line-soft, rgba(255, 255, 255, 0.05));
+  --pong-border-dashed: var(--line-strong, rgba(255, 255, 255, 0.15));
+  --pong-accent: var(--brand, var(--accent, #4096ff));
+  --pong-accent-soft: var(--brand-soft, rgba(10, 132, 255, 0.2));
+  --pong-accent-border: var(--brand-line, rgba(10, 132, 255, 0.48));
+  --pong-group-border: var(--line, rgba(255, 255, 255, 0.085));
+  --pong-group-bg: rgba(10, 132, 255, 0.08);
+  --pong-group-depth-bg: rgba(179, 127, 235, 0.08);
+  --pong-group-depth-border: #c084fc;
+  --pong-danger: var(--danger, #ff8b81);
+  --pong-danger-soft: var(--danger-soft, rgba(255, 69, 58, 0.17));
+  --pong-code-text: var(--ink, var(--t1, #f4f4f7));
+  color-scheme: dark;
+}
+
+.pong-federated[data-theme='dark'] .pong-sider,
+.pong-federated[data-theme='dark'] .pong-header,
+.pong-federated[data-theme='dark'] .pong-brand {
+  background: var(--pong-surface);
+  color: var(--pong-text);
+}
+
+/* 拨测目标 kit 弹窗：overlay 以宿主联邦窗口为定位包含块，高度跟随当前窗口。
+   默认 py-10 会在矮窗口里额外占掉 80px；这里只压缩本表单遮罩的留白。 */
+.pong-federated .pong-check-item-overlay {
+  align-items: center;
+  padding: 12px;
+}
+
+.pong-federated .pong-check-item-dialog {
+  height: 100%;
+  max-height: 100%;
+}

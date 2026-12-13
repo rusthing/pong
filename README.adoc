@@ -1,165 +1,200 @@
-= Pong
-:sectnums:
-:toc:
-:toc-placement!:
+= Pong 1.0.0
 
-使用Rust语言实现的监听目标运行状态的 Prometheus exporter 的插件。
+Pong 是 RoboTech 体系下的网络拨测与报警探头。它周期性检查 ICMP、TCP、HTTP、DNS
+和 TLS 证书，把连续失败与恢复同步到报警中心，并提供目标管理、当前状态、探测历史、
+可用性概览和通知目标配置。
 
-toc::[]
+== 与旧版的区别
 
-== 概述
+1.0.0 不再是 Prometheus exporter，也不再从 `pong-rs.yml` 的 `task-groups` 读取目标。
+旧 `/metrics` 端点和 YAML 配置已移除，不提供导入或兼容层。目标、阈值、周期和标签
+改在 `pong-web` 或 `/pong/target` API 维护。
 
-使用Rust语言实现的监听目标运行状态的 Prometheus exporter 的插件。目前实现的功能如下:
+== 架构
 
-* 模仿ping使用ICMP协议发送数据包，轮询目标进程状态，并返回结果
-* 启动Web服务，提供接口给 Prometheus Server 采集数据
+[source,text]
+----
+pong-web ──/pong──> pong-svr ──> PostgreSQL（配置、状态、历史）
+                       ├──────> jobx / Redis（单执行器扫描计划）
+                       ├──────> alarm-svr（事件策略、trigger、close）
+                       └──────> msg-svr（通知目标与渠道）
+----
 
-== 功能特性
+* `pong-api`：DTO、VO、字典、SeaORM 实体。
+* `pong-api-client`：Feign 客户端。
+* `pong-svr`：协议执行、租约、状态机、历史、报警同步和 Web API。
+* `pong-web`：React + TypeScript + Vite 控制台，支持独立运行和 uiam 联邦嵌入。
+* `model/`：PostgreSQL 表与索引基线。
 
-* Rust语言跨平台编译，支持Windows、Linux、MacOS
-* Prometheus exporter 的插件
-* ICMP协议发送ping数据包
-* 异步架构，性能高，占内存和CPU资源低，稳定
+== 探测能力
 
-== 环境要求
+[cols="1,3"]
+|===
+| 协议 | 能力
 
-- Rust工具链 (https://www.rust-lang.org/tools/install[安装Rust])
-- Cargo包管理器 (随Rust一同安装)
-- 可选: 跨平台编译工具链 (https://github.com/cross-rs/cross)
+| ICMP | IPv4/IPv6、多包、丢包率、min/avg/max RTT；raw socket 不可用时尝试非特权 ICMP。
+| TCP | 主机端口、多连接、丢包率和 RTT；连接建立后立即关闭。
+| HTTP | 方法、请求头/体、重定向、TLS 校验、状态码、正文包含/不包含/正则、响应时间和有限正文摘要。
+| DNS | A/AAAA/CNAME/MX/TXT/NS、系统或指定 DNS 服务器、期望记录“全部包含”。
+| TLS | TCP+TLS 握手、SNI、链/主机名校验、证书主体/颁发者/到期时间、剩余天数阈值。
+|===
 
-== 安装说明
+连续失败达到 `failThreshold` 才上报，连续健康达到 `recoverThreshold` 才显式恢复。
+手动“立即执行”会写历史并参与状态迁移，但不改变原定周期；“试跑”不写状态、历史或报警。
+同一目标的定时与手动执行通过数据库租约互斥，崩溃后租约自动过期。
 
-克隆代码仓库并进入项目目录：
+== 配置
+
+复制并修改 `pong-svr/pong-svr.toml`。生产环境的数据库、Redis、密钥等应由配置中心或
+环境变量注入，不要提交真实口令。
+
+关键配置：
+
+[source,toml]
+----
+profile = "dev"
+
+[db]
+url = "postgresql://pong:pong@127.0.0.1:5432/pong"
+
+[web]
+port = 9016
+
+[pong]
+scan-tick-ms = 5000
+concurrency = 8
+history-retention-days = 7
+# 必填：32 字节随机密钥的 base64（44 字符）
+secret-key = "<your-own-32-byte-base64-key>"
+
+[api.jobx]
+type = "MicroSvc"
+svc-name = "jobx-svr"
+
+[api.alarm]
+type = "MicroSvc"
+svc-name = "alarm-svr"
+timeout = "800ms"
+----
+
+`secret-key` 用于加密 HTTP 秘密请求头，启动时必填；丢失或更换密钥后，旧密文无法解密，
+需要重新保存秘密头。可以用以下方式生成：
 
 [source,bash]
 ----
-git clone <repository-url>
-cd pong
+openssl rand -base64 32
 ----
 
-构建项目：
+`scan-tick-ms` 是最小调度粒度，目标周期必须是它的整数倍。未配置 `[api.jobx]` 时仍可
+使用管理、试跑和手动执行 API，但不会注册周期扫描；未配置 `[api.alarm]` 时探测和历史
+正常保存，但不会向报警中心上报。
 
-[source,bash]
-----
-cargo build
-----
+== 数据库
 
-== 开发相关
+v1 不考虑旧数据兼容。全新 PostgreSQL 数据库依次执行：
 
-以开发模式运行：
+. `pong-svr/migrations/pgsql/*_create-table.sql`
+. `pong-svr/migrations/pgsql/*_create-index.sql`
+. `pong-svr/migrations/pgsql/*_init-data.sql`
 
-[source,bash]
-----
-cargo run
-----
+服务启动时也会通过 `db_migrate!` 执行 sqlx 迁移。`model/create-table-pgsql.sql` 与
+`model/create-index-pgsql.sql` 是结构基线。MySQL/SQLite 迁移目录仅用于满足框架编译期
+目录检查，v1 只支持 PostgreSQL。
 
-运行测试：
-
-[source,bash]
-----
-cargo test
-----
-
-检查代码问题：
+== 构建与测试
 
 [source,bash]
 ----
-cargo check
+cargo check --workspace
+cargo test --workspace
+cargo run -p pong-svr --bin pong-svr -- -c pong-svr/pong-svr.toml
 ----
 
-== 编译相关
-
-编译为Linux x86_64下的可执行文件：
+只运行不依赖外部服务的协议与状态机测试：
 
 [source,bash]
 ----
-cargo build --release --target x86_64-unknown-linux-musl
+cargo test -p pong-svr --lib probe::
+cargo test -p pong-svr --lib probe_state_machine
 ----
 
-== 部署相关
+真实 PostgreSQL 租约测试是可选的。先用 psql 在一次性空库执行 `model/` 两份基线，再设置：
 
-=== Supervisor方式
-
-* 初始化
-+
-./etc/supervisord.conf
-[source,ini]
+[source,bash]
 ----
-....
-
-[include]
-files = supervisord.d/*.ini
-----
-+
-创建日志目录：
-+
-[source,shell]
-----
-mkdir -p /var/log/pong/
-----
-+
-./etc/supervisord.d/pong.ini
-[source,ini]
-----
-[program:pong]
-directory = /root/opt/pong/
-command = /root/opt/pong/pong
-autostart = true
-startsecs = 10
-autorestart = true
-startretries = 100000
-stdout_logfile = /var/log/pong/pong.log
+PONG_TEST_DB_URL=postgresql://user:pass@127.0.0.1:5432/pong_test \
+  cargo test -p pong-svr --test lease_pg -- --nocapture
 ----
 
-* supervisord 服务管理
-+
-[,shell]
+未设置 `PONG_TEST_DB_URL` 时该测试明确打印跳过原因，不把跳过计为真实数据库验证。
+该集成测试直接调用生产领取/结果持久化函数，验证租期互斥、过期接管和旧 token 不能
+覆盖新租约或写入历史；测试只使用固定的临时 target_id，并在结束后清理自身数据。
+
+设置同一个 `PONG_TEST_DB_URL` 后，`cargo test -p pong-svr --test alarm_sync_pg
+-- --test-threads=1` 会启动本地 HTTP mock，验证 trigger 失败不推进确认、重试保持
+`triggerMs`，close 失败保留待关闭标记、成功后清除，以及未知 trigger 结果后恢复/停用/删除
+仍分别重试 Recovered/Stopped、孤儿状态只在确认无活跃报警后清理。它不连接真实 alarm-svr；
+各测试共用进程内 alarm 客户端，因此必须单线程运行。
+
+`cargo test -p pong-svr --test alarm_category_sync` 使用本地 HTTP mock 验证分组到
+alarm 分类的幂等新增、改名、移动和归档，不需要数据库。`cargo test -p pong-svr
+--test client_log_config` 加载实际 `log.toml`，验证 API client 初始化日志不会输出
+认证配置或热更新中的数据库口令。
+
+启动时会生成 OpenAPI 文档。自引用的分组树 VO 已用 `#[schema(no_recursion)]` 限定
+文档展开层级，新增递归 VO 时也必须这样处理。
+
+`/pong/target/sync` 与 `/pong/group/sync` 路由保留用于权限覆盖，但服务端拒绝外部
+版本同步直写，避免绕过协议、周期、秘密加密和分组树维护；普通新增/修改请使用
+`POST/PUT /pong/target` 与 `/pong/group`。
+
+== 前端
+
+[source,bash]
 ----
-# 重启服务
-systemctl restart supervisord
-# 查看服务启动状态
-systemctl status supervisord
-# 配置 supervisord 开机自启
-systemctl enable supervisord
+cd pong-web
+pnpm install
+pnpm dev          # http://localhost:5189
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm manifest
 ----
 
-* supervisor 进程管理（监听/启动/停止/重启）
-+
-[source,shell]
+开发态 `/pong` 代理到 `127.0.0.1:9016`，`/adm` 与 `/msg` 分别代理 adm 和 msg。
+生产默认 API 前缀为 `/pong-svr`，前端公共基线为 `/pong-web`，联邦模块为
+`/pong-web/remoteEntry.js`。
+
+== 权限与菜单
+
+Pong 使用权限根 `013`（`011` 已属于事件中心、`012` 属于状态机工作流），主体为拨测目标、
+拨测目标分组、拨测执行记录和拨测目标状态。
+`data/route.jsonl` 由真实路由导出核对：
+
+[source,bash]
 ----
-# 查看所有进程的状态
-supervisorctl status
-# 停止 pong
-supervisorctl stop pong
-# 启动 pong
-supervisorctl start pong
-# 重启 pong
-supervisorctl restart pong
-# 配置文件修改后可以使用该命令加载新的配置
-supervisorctl update
-# 重新启动配置中的所有程序
-supervisorctl reload
+cargo run -p pong-svr --bin pong-route-spec
 ----
 
-* 查看日志输出
-+
-[source,shell]
-----
-supervisorctl tail -f pong stderr
-----
+权限分组和权限点在 `adm-rs/data` 维护；应用、菜单和路由声明在 `pong/data`。
+静态校验由 adm 的 `perm-sync --check-only` 执行。v1 不自动给既有角色授权，也不会在
+未确认时执行 `perm-sync --apply`。
 
-=== 检查服务是否正常运行
+== ICMP 权限
 
-[,shell]
-----
-curl 127.0.0.1:9780/health
-----
+原始 ICMP socket 在部分 Linux/macOS 环境需要额外权限。可按需授予二进制 capability：
 
-=== 手动获取服务指标
-
-[,shell]
+[source,bash]
 ----
-curl 127.0.0.1:9780/metrics
+sudo setcap cap_net_raw+ep /path/to/pong-svr
 ----
 
+无权限时结果会标记为 `permission`，不会伪装成目标不可达。容器部署还需确认运行用户、
+seccomp 与网络策略允许相应 socket；不同操作系统的非特权 ICMP 行为可能不同。
 
+== 已知边界
+
+* 不包含跨地域探测 agent；执行位置取决于 `pong-svr` 所在网络。
+* 不提供长期时序指标库或 Prometheus 端点，历史默认保留 7 天。
+* 真实公网 ICMP/DNS/TLS 与不同操作系统的 socket 行为需在部署环境做联机验收。
+* 报警模板、级别规则、通知渠道和人工处理仍由 alarm/msg 中心负责。

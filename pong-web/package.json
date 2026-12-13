@@ -1,0 +1,37 @@
+{
+  "name": "pong-web",
+  "private": true,
+  "version": "1.0.0",
+  "description": "网络拨测中心控制台（pong-svr 的 Web 前端）",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "kit:check": "node scripts/frontend-kit.mjs check",
+    "manifest": "node scripts/export-page-components.mjs pong"
+  },
+  "dependencies": {
+    "@tanstack/react-query": "^5.59.0",
+    "dayjs": "^1.11.13",
+    "lucide-react": "^0.468.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-router-dom": "^7.1.0"
+  },
+  "devDependencies": {
+    "@module-federation/vite": "^1.24.1",
+    "@tailwindcss/vite": "^4.0.0",
+    "@types/node": "^22.10.2",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "tailwindcss": "^4.0.0",
+    "typescript": "^5.7.0",
+    "vite": "^7.0.0",
+    "vitest": "^3.0.0"
+  },
+  "packageManager": "pnpm@12.16.1"
+}
