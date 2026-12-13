@@ -66,9 +66,10 @@ impl PongAlarmSyncSvc {
         state_id: i64,
         now: i64,
     ) -> anyhow::Result<()> {
+        // 第一阶段只持久化收口意图并提交；外部 HTTP 由 close_prepared 在
+        // 独立短事务之间执行，绝不在数据库行锁事务中等待 alarm。
         let tx = db.begin().await?;
-        // 行锁一直持有到本次 alarm 调用及本地确认提交结束。停用/删除和探测
-        // 持久化使用同一把锁，避免“trigger 成功后才发现目标已停止”的漏收口。
+        // 行锁覆盖状态读取和 pending 写入；探测持久化与停用/删除使用同一把锁。
         let state = StateEntity::find_by_id(state_id)
             .lock_exclusive()
             .one(&tx)
@@ -98,57 +99,41 @@ impl PongAlarmSyncSvc {
             } else {
                 None
             };
-        let close_kind_code = state.pending_close_kind.or(inferred_close_kind);
+        // 停用/删除优先于此前尚未完成的 Recovered。正常写入路径已经由
+        // mark_stopped 升级；这里也兜底处理直接改库或旧版本遗留状态。
+        let close_kind_code = if stopped && may_have_active_alert(&state) {
+            Some(2)
+        } else {
+            state.pending_close_kind.or(inferred_close_kind)
+        };
 
         if let Some(kind) = close_kind_code {
-            let close_kind = if kind == 1 {
-                AlarmCloseKind::Recovered
-            } else {
-                AlarmCloseKind::Stopped
-            };
-            let remark = if kind == 1 {
-                "连续探测成功达到恢复阈值，Pong 上报恢复"
-            } else {
-                "目标已停用或删除，巡检终止（不代表探测恢复）"
-            };
-            PongAlarmUtils::close(&state.event_code, close_kind, remark).await?;
-            if PongAlarmUtils::has_active_alert(&state.event_code).await? {
-                // alarm 可能因并发版本冲突跳过结束但仍返回成功。确保持久化
-                // pending，下一轮重新 close；不能清掉唯一收口依据或删除孤儿状态。
-                if state.pending_close_kind.is_none() {
-                    let mut active: StateActiveModel = state.clone().into_active_model();
-                    active.pending_close_kind = Set(Some(kind));
-                    active.pending_close_ms = Set(Some(now));
-                    active.update(&tx).await?;
-                    tx.commit().await?;
-                } else {
-                    tx.rollback().await?;
-                }
-                return Ok(());
+            let close_round = state.pending_close_round.unwrap_or(state.failure_round);
+            let must_persist = state.pending_close_kind != Some(kind)
+                || state.pending_close_ms.is_none()
+                || state.pending_close_round.is_none();
+            if must_persist {
+                let mut active: StateActiveModel = state.clone().into_active_model();
+                active.pending_close_kind = Set(Some(kind));
+                active.pending_close_ms = Set(Some(state.pending_close_ms.unwrap_or(now)));
+                active.pending_close_round = Set(Some(close_round));
+                active.update(&tx).await?;
             }
-
-            let mut active: StateActiveModel = state.clone().into_active_model();
-            active.alerted_status = Set(None);
-            active.last_trigger_ms = Set(None);
-            active.pending_close_kind = Set(None);
-            active.pending_close_ms = Set(None);
-            // 关闭代表上一异常轮次结束。清空计数/异常起点，重新启用后若仍失败，
-            // 会被视为新故障轮次并生成新的 triggerMs，不会命中 alarm 旧事件幂等键。
-            active.fail_count = Set(0);
-            active.success_count = Set(0);
-            active.breach_since_ms = Set(None);
-            active.recovered_ms = Set(None);
-            active.update(&tx).await?;
-
-            if target.is_none() {
-                StateEntity::delete_by_id(state.id).exec(&tx).await?;
-                info!(
-                    target_id = state.target_id,
-                    "目标已删除且报警收口完成，清理孤儿状态"
-                );
-            }
+            // 先提交推断/升级后的收口意图，再进入第二阶段。第二阶段会重新
+            // 锁定状态并串行执行 close/trigger；外部调用失败只回滚第二阶段，
+            // 已提交的 pending 不会丢失。
+            let event_code = state.event_code.clone();
+            let target_missing = target.is_none();
             tx.commit().await?;
-            return Ok(());
+            return Self::close_prepared(
+                db,
+                state_id,
+                event_code,
+                kind,
+                close_round,
+                target_missing,
+            )
+            .await;
         }
 
         if stopped {
@@ -225,6 +210,82 @@ impl PongAlarmSyncSvc {
         // 若 trigger 前已有停止意图，上面的 pending 分支会先处理；持有行锁期间
         // 不可能插入新的停止标记，因此这里不会覆盖其它字段。
         active.update(&tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// 对已经提交的 close 意图执行外部调用。
+    ///
+    /// 第二阶段重新锁定状态并在 close/active 查询期间持有行锁，阻止探测结果
+    /// 与 trigger 插入同一 eventCode 的新旧轮次请求。pending 已在第一阶段
+    /// 独立提交，因此这里发生 HTTP 错误时只需回滚尚未修改的状态事务。
+    async fn close_prepared(
+        db: &sea_orm::DatabaseConnection,
+        state_id: i64,
+        event_code: String,
+        kind: i16,
+        close_round: i64,
+        target_missing: bool,
+    ) -> anyhow::Result<()> {
+        let tx = db.begin().await?;
+        let state = StateEntity::find_by_id(state_id)
+            .lock_exclusive()
+            .one(&tx)
+            .await?;
+        let Some(state) = state else {
+            tx.rollback().await?;
+            return Ok(());
+        };
+        if state.pending_close_kind != Some(kind) || state.pending_close_round != Some(close_round)
+        {
+            // 等待行锁期间意图已被其它执行者推进/升级；不要重复 close。
+            tx.rollback().await?;
+            return Ok(());
+        }
+
+        let close_kind = if kind == 1 {
+            AlarmCloseKind::Recovered
+        } else {
+            AlarmCloseKind::Stopped
+        };
+        let remark = if kind == 1 {
+            "连续探测成功达到恢复阈值，Pong 上报恢复"
+        } else {
+            "目标已停用或删除，巡检终止（不代表探测恢复）"
+        };
+        PongAlarmUtils::close(&event_code, close_kind, remark).await?;
+        if PongAlarmUtils::has_active_alert(&event_code).await? {
+            // close 可能因乐观锁冲突返回成功但未真正结束。pending 已持久化，
+            // 回滚只读事务，下一轮继续 close 同一 eventCode/类别。
+            tx.rollback().await?;
+            return Ok(());
+        }
+
+        let new_round_while_closing = state.failure_round != close_round;
+        let mut active: StateActiveModel = state.clone().into_active_model();
+        active.alerted_status = Set(None);
+        active.pending_close_kind = Set(None);
+        active.pending_close_ms = Set(None);
+        active.pending_close_round = Set(None);
+        if !new_round_while_closing {
+            // 只有 close 前没有产生新故障轮次，才复位旧轮次的连续计数和
+            // 业务幂等时间。若已有新轮次，必须原样保留 fail/success、
+            // breach_since_ms、last_trigger_ms，供后续 trigger/recovery 使用。
+            active.last_trigger_ms = Set(None);
+            active.fail_count = Set(0);
+            active.success_count = Set(0);
+            active.breach_since_ms = Set(None);
+            active.recovered_ms = Set(None);
+        }
+        active.update(&tx).await?;
+
+        if target_missing && !new_round_while_closing {
+            StateEntity::delete_by_id(state.id).exec(&tx).await?;
+            info!(
+                target_id = state.target_id,
+                "目标已删除且报警收口完成，清理孤儿状态"
+            );
+        }
         tx.commit().await?;
         Ok(())
     }

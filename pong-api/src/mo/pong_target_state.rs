@@ -47,10 +47,14 @@ pub struct Model {
     pub last_alert_ms: Option<i64>,
     /// 当前异常轮次 trigger 幂等时间。
     pub last_trigger_ms: Option<i64>,
+    /// 故障轮次序号；每次从连续健康转为失败时递增，不随报警收口重置。
+    pub failure_round: i64,
     /// 待收口类别：1=恢复，2=停止。
     pub pending_close_kind: Option<i16>,
     /// 待收口请求时间。
     pub pending_close_ms: Option<i64>,
+    /// 待收口对应的故障轮次，防止旧 close 清除等待期间出现的新轮次。
+    pub pending_close_round: Option<i64>,
     /// 执行租约令牌。
     pub lease_token: Option<String>,
     /// 租约到期毫秒。

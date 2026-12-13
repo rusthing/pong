@@ -118,8 +118,10 @@ create table pong_target_state (
    alerted_status       INT2,
    last_alert_ms        INT8,
    last_trigger_ms      INT8,
+   failure_round        INT8                 not null default 0,
    pending_close_kind   INT2,
    pending_close_ms     INT8,
+   pending_close_round  INT8,
    lease_token          VARCHAR(64),
    lease_until_ms       INT8,
    creater_id           INT8                 not null,
@@ -143,6 +145,12 @@ comment on column pong_target_state.last_trigger_ms is
 
 comment on column pong_target_state.pending_close_kind is
 '待收口类别：1=恢复正常，2=巡检终止；close 成功后与 pending_close_ms 一起清空';
+
+comment on column pong_target_state.failure_round is
+'故障轮次序号；每次从连续健康转为失败时递增，重新启用也开始新轮次，不随报警收口重置';
+
+comment on column pong_target_state.pending_close_round is
+'待收口对应的故障轮次；close 成功后仅清理该轮次，新轮次状态保留';
 
 comment on column pong_target_state.lease_token is
 '本次执行租约随机令牌；完成时必须匹配，避免旧执行者覆盖新租约';

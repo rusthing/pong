@@ -94,6 +94,41 @@ async fn scalar_i64(db: &DatabaseConnection, sql: &str) -> Option<Option<i64>> {
     .map(|row| sea_orm::TryGetable::try_get_by_index(&row, 0).unwrap())
 }
 
+async fn scalar_i32(db: &DatabaseConnection, sql: &str) -> Option<i32> {
+    db.query_one_raw(Statement::from_string(
+        sea_orm::DatabaseBackend::Postgres,
+        sql.to_string(),
+    ))
+    .await
+    .unwrap()
+    .map(|row| sea_orm::TryGetable::try_get_by_index(&row, 0).unwrap())
+}
+
+async fn set_lease(db: &DatabaseConnection, token: &str) {
+    db.execute_raw(Statement::from_string(
+        sea_orm::DatabaseBackend::Postgres,
+        format!(
+            "update pong_target_state set lease_token='{token}',\
+             lease_until_ms={} where id={STATE_ID}",
+            NOW + 3_600_000
+        ),
+    ))
+    .await
+    .unwrap();
+}
+
+async fn persist(db: &DatabaseConnection, outcome: &ProbeOutcome, now: i64, token: &str) {
+    let target = pong_svr::mo::pong_target::Entity::find_by_id(TARGET_ID)
+        .one(db)
+        .await
+        .unwrap()
+        .unwrap();
+    set_lease(db, token).await;
+    PongProbeExecSvc::persist_result_for_integration_test(db, &target, outcome, false, now, token)
+        .await
+        .unwrap();
+}
+
 #[derive(Default)]
 struct MockState {
     paths: Vec<String>,
@@ -102,8 +137,11 @@ struct MockState {
     close_requests: usize,
     active_on_close_request: Option<usize>,
     close_failures_left: usize,
+    close_timeouts_left: usize,
+    active_failures_left: usize,
     fail_first_trigger_response: bool,
     legacy_first_business_call_failure: bool,
+    trigger_times: Vec<i64>,
 }
 
 #[derive(Clone, Default)]
@@ -190,6 +228,13 @@ async fn spawn_mock(control: MockControl) -> (String, Arc<AtomicUsize>) {
                     let mut state = control.state.lock().unwrap();
                     state.paths.push(path.clone());
                     state.accepted_triggers += 1;
+                    if let Some(trigger_ms) = dto["triggerMs"]
+                        .as_str()
+                        .and_then(|value| value.parse::<i64>().ok())
+                        .or_else(|| dto["triggerMs"].as_i64())
+                    {
+                        state.trigger_times.push(trigger_ms);
+                    }
                     if state.fail_first_trigger_response && state.accepted_triggers == 1 {
                         // 模拟 alarm 已受理，但响应在本地确认前失败/超时。
                         return;
@@ -216,6 +261,18 @@ async fn spawn_mock(control: MockControl) -> (String, Arc<AtomicUsize>) {
                     state.close_kinds.push(close_kind);
                     if state.close_failures_left > 0 {
                         state.close_failures_left -= 1;
+                        fail = true;
+                    }
+                    if state.close_timeouts_left > 0 {
+                        state.close_timeouts_left -= 1;
+                        // 不返回响应；客户端 300ms 超时，但请求已被 mock 接收。
+                        return;
+                    }
+                }
+                if is_list {
+                    let mut state = control.state.lock().unwrap();
+                    if state.active_failures_left > 0 {
+                        state.active_failures_left -= 1;
                         fail = true;
                     }
                 }
@@ -724,5 +781,378 @@ async fn delete_after_unknown_trigger_retains_orphan_until_close_confirmed() {
     assert!(orphan.is_none(), "确认收口后才清理孤儿状态");
     assert_eq!(control.state.lock().unwrap().close_kinds, vec![2, 2]);
 
+    cleanup(&db).await;
+}
+
+#[tokio::test]
+async fn close_preserves_new_failure_round_and_triggers_it_once() {
+    let Some(db) = database().await else {
+        eprintln!("跳过：未设置 PONG_TEST_DB_URL");
+        return;
+    };
+    idworker::setup_id_worker(idworker::IdWorkerConfig::default(), &None).unwrap();
+    let control = MockControl::default();
+    let (base_url, _calls) = spawn_mock(control.clone()).await;
+    setup_client(base_url).await;
+    seed(&db, Some(1)).await;
+    // 旧轮次为 6，Recovered 正在重试；随后探测实际写入一次新故障。
+    db.execute_raw(Statement::from_string(
+        sea_orm::DatabaseBackend::Postgres,
+        format!(
+            "update pong_target_state set failure_round=6,pending_close_round=6,\
+             pending_close_ms={NOW},status=0,fail_count=0,success_count=0,\
+             alerted_status=null,last_trigger_ms={NOW} where id={STATE_ID}"
+        ),
+    ))
+    .await
+    .unwrap();
+    db.execute_raw(Statement::from_string(
+        sea_orm::DatabaseBackend::Postgres,
+        format!("update pong_target set fail_threshold=1 where id={TARGET_ID}"),
+    ))
+    .await
+    .unwrap();
+    let error = ProbeOutcome::error(
+        1,
+        serde_json::Map::new(),
+        serde_json::Map::new(),
+        "timeout",
+        "new round".to_string(),
+    );
+    persist(&db, &error, NOW + 10_000, "new-failure-round").await;
+
+    PongAlarmSyncSvc::sync_with_db(&db).await.unwrap();
+    assert_eq!(control.state.lock().unwrap().close_kinds, vec![1]);
+    assert_eq!(
+        scalar_i16(
+            &db,
+            &format!("select pending_close_kind from pong_target_state where id={STATE_ID}")
+        )
+        .await
+        .flatten(),
+        None
+    );
+    assert_eq!(
+        scalar_i64(
+            &db,
+            &format!("select failure_round from pong_target_state where id={STATE_ID}")
+        )
+        .await
+        .flatten(),
+        Some(7)
+    );
+    assert_eq!(
+        scalar_i32(
+            &db,
+            &format!("select fail_count from pong_target_state where id={STATE_ID}")
+        )
+        .await,
+        Some(1),
+        "新故障计数不能被旧 close 清零"
+    );
+    assert_eq!(
+        scalar_i64(
+            &db,
+            &format!("select last_trigger_ms from pong_target_state where id={STATE_ID}")
+        )
+        .await
+        .flatten(),
+        Some(NOW + 10_000)
+    );
+
+    PongAlarmSyncSvc::sync_with_db(&db).await.unwrap();
+    assert_eq!(control.state.lock().unwrap().accepted_triggers, 1);
+    assert_eq!(
+        control.state.lock().unwrap().trigger_times,
+        vec![NOW + 10_000]
+    );
+    assert_eq!(
+        scalar_i16(
+            &db,
+            &format!("select alerted_status from pong_target_state where id={STATE_ID}")
+        )
+        .await
+        .flatten(),
+        Some(2)
+    );
+    cleanup(&db).await;
+}
+
+#[tokio::test]
+async fn new_failure_below_threshold_can_still_close_after_late_recovery() {
+    let Some(db) = database().await else {
+        eprintln!("跳过：未设置 PONG_TEST_DB_URL");
+        return;
+    };
+    idworker::setup_id_worker(idworker::IdWorkerConfig::default(), &None).unwrap();
+    let control = MockControl::default();
+    let (base_url, _calls) = spawn_mock(control.clone()).await;
+    setup_client(base_url).await;
+    seed(&db, Some(1)).await;
+    db.execute_raw(Statement::from_string(
+        sea_orm::DatabaseBackend::Postgres,
+        format!(
+            "update pong_target_state set failure_round=8,pending_close_round=7,\
+             pending_close_ms={NOW},status=1,fail_count=2,success_count=0,\
+             alerted_status=null,last_trigger_ms={},breach_since_ms={} where id={STATE_ID}",
+            NOW + 20_000,
+            NOW + 20_000
+        ),
+    ))
+    .await
+    .unwrap();
+    db.execute_raw(Statement::from_string(
+        sea_orm::DatabaseBackend::Postgres,
+        format!("update pong_target set fail_threshold=5,recover_threshold=1 where id={TARGET_ID}"),
+    ))
+    .await
+    .unwrap();
+
+    // 新故障尚未达到 trigger 阈值就恢复；此时旧 Recovered 仍在重试。
+    let healthy = ProbeOutcome::healthy(10, serde_json::Map::new(), serde_json::Map::new());
+    persist(&db, &healthy, NOW + 30_000, "late-recovery").await;
+
+    // 旧 close 成功时新轮次已经发生并恢复；不得清掉 last_trigger_ms 等
+    // 可能已受理的痕迹，也不能把新轮次的成功计数一起复位。
+    PongAlarmSyncSvc::sync_with_db(&db).await.unwrap();
+    assert_eq!(control.state.lock().unwrap().close_kinds, vec![1]);
+    assert_eq!(
+        scalar_i32(
+            &db,
+            &format!("select success_count from pong_target_state where id={STATE_ID}")
+        )
+        .await,
+        Some(1)
+    );
+    assert_eq!(
+        scalar_i64(
+            &db,
+            &format!("select last_trigger_ms from pong_target_state where id={STATE_ID}")
+        )
+        .await
+        .flatten(),
+        Some(NOW + 20_000)
+    );
+
+    // 旧 pending 已清，但新轮次仍留有 trigger 痕迹且恢复阈值已达；
+    // 下一轮先持久化推断，再发送属于新轮次的 Recovered。
+    PongAlarmSyncSvc::sync_with_db(&db).await.unwrap();
+    assert_eq!(control.state.lock().unwrap().close_kinds, vec![1, 1]);
+    assert_eq!(control.state.lock().unwrap().accepted_triggers, 0);
+    assert_eq!(
+        scalar_i16(
+            &db,
+            &format!("select pending_close_kind from pong_target_state where id={STATE_ID}")
+        )
+        .await
+        .flatten(),
+        None
+    );
+    cleanup(&db).await;
+}
+
+#[tokio::test]
+async fn reenable_upgrades_stop_and_starts_distinct_new_failure_round() {
+    let Some(db) = database().await else {
+        eprintln!("跳过：未设置 PONG_TEST_DB_URL");
+        return;
+    };
+    idworker::setup_id_worker(idworker::IdWorkerConfig::default(), &None).unwrap();
+    let control = MockControl::default();
+    let (base_url, _calls) = spawn_mock(control.clone()).await;
+    setup_client(base_url).await;
+    seed(&db, None).await;
+    db.execute_raw(Statement::from_string(
+        sea_orm::DatabaseBackend::Postgres,
+        format!(
+            "update pong_target_state set status=2,fail_count=1,alerted_status=2,\
+             failure_round=4,last_trigger_ms={NOW},breach_since_ms={NOW} where id={STATE_ID}"
+        ),
+    ))
+    .await
+    .unwrap();
+
+    PongTargetSvc::set_enabled_with_db(&db, TARGET_ID as u64, false, 0)
+        .await
+        .unwrap();
+    assert_eq!(
+        scalar_i16(
+            &db,
+            &format!("select pending_close_kind from pong_target_state where id={STATE_ID}")
+        )
+        .await
+        .flatten(),
+        Some(2)
+    );
+    assert_eq!(
+        scalar_i64(
+            &db,
+            &format!("select pending_close_round from pong_target_state where id={STATE_ID}")
+        )
+        .await
+        .flatten(),
+        Some(4)
+    );
+
+    PongTargetSvc::set_enabled_with_db(&db, TARGET_ID as u64, true, 0)
+        .await
+        .unwrap();
+    assert_eq!(
+        scalar_i16(
+            &db,
+            &format!("select pending_close_kind from pong_target_state where id={STATE_ID}")
+        )
+        .await
+        .flatten(),
+        Some(2),
+        "重新启用不能丢弃旧 Stopped 意图"
+    );
+    assert_eq!(
+        scalar_i32(
+            &db,
+            &format!("select fail_count from pong_target_state where id={STATE_ID}")
+        )
+        .await,
+        Some(0)
+    );
+
+    let error = ProbeOutcome::error(
+        1,
+        serde_json::Map::new(),
+        serde_json::Map::new(),
+        "timeout",
+        "post-reenable".to_string(),
+    );
+    persist(&db, &error, NOW + 50_000, "post-reenable").await;
+    assert_eq!(
+        scalar_i64(
+            &db,
+            &format!("select failure_round from pong_target_state where id={STATE_ID}")
+        )
+        .await
+        .flatten(),
+        Some(5)
+    );
+    assert_eq!(
+        scalar_i64(
+            &db,
+            &format!("select pending_close_round from pong_target_state where id={STATE_ID}")
+        )
+        .await
+        .flatten(),
+        Some(4)
+    );
+
+    PongAlarmSyncSvc::sync_with_db(&db).await.unwrap();
+    assert_eq!(control.state.lock().unwrap().close_kinds, vec![2]);
+    assert_eq!(
+        scalar_i64(
+            &db,
+            &format!("select last_trigger_ms from pong_target_state where id={STATE_ID}")
+        )
+        .await
+        .flatten(),
+        Some(NOW + 50_000)
+    );
+    PongAlarmSyncSvc::sync_with_db(&db).await.unwrap();
+    assert_eq!(control.state.lock().unwrap().accepted_triggers, 1);
+    assert_eq!(
+        control.state.lock().unwrap().trigger_times,
+        vec![NOW + 50_000]
+    );
+    cleanup(&db).await;
+}
+
+#[tokio::test]
+async fn inferred_close_is_durable_before_close_and_active_failures() {
+    let Some(db) = database().await else {
+        eprintln!("跳过：未设置 PONG_TEST_DB_URL");
+        return;
+    };
+    for mode in ["close_failure", "close_timeout", "active_failure"] {
+        cleanup(&db).await;
+        let control = MockControl {
+            state: Arc::new(Mutex::new(MockState {
+                close_failures_left: usize::from(mode == "close_failure"),
+                close_timeouts_left: usize::from(mode == "close_timeout"),
+                active_failures_left: usize::from(mode == "active_failure"),
+                ..Default::default()
+            })),
+        };
+        let (base_url, _calls) = spawn_mock(control.clone()).await;
+        setup_client(base_url).await;
+        seed_unknown_trigger(&db).await;
+        db.execute_raw(Statement::from_string(
+            sea_orm::DatabaseBackend::Postgres,
+            "update pong_target_state set status=0,fail_count=0,success_count=2,\
+             breach_since_ms=null where id=92002"
+                .to_string(),
+        ))
+        .await
+        .unwrap();
+
+        PongAlarmSyncSvc::sync_with_db(&db).await.unwrap();
+        assert_eq!(
+            scalar_i16(
+                &db,
+                &format!("select pending_close_kind from pong_target_state where id={STATE_ID}")
+            )
+            .await
+            .flatten(),
+            Some(1),
+            "{mode}: 外部调用失败后推断的 Recovered 必须已持久化"
+        );
+        assert_eq!(
+            scalar_i64(
+                &db,
+                &format!("select pending_close_round from pong_target_state where id={STATE_ID}")
+            )
+            .await
+            .flatten(),
+            Some(0),
+            "{mode}: 必须绑定推断时的故障轮次"
+        );
+        assert_eq!(control.state.lock().unwrap().close_kinds, vec![1]);
+
+        // 下一轮即使重新故障、恢复条件消失，也不能丢旧 close 意图。
+        db.execute_raw(Statement::from_string(
+            sea_orm::DatabaseBackend::Postgres,
+            format!(
+                "update pong_target_state set status=2,fail_count=1,success_count=0,\
+                 failure_round=1,last_trigger_ms={},breach_since_ms={} where id={STATE_ID}",
+                NOW + 40_000,
+                NOW + 40_000
+            ),
+        ))
+        .await
+        .unwrap();
+        PongAlarmSyncSvc::sync_with_db(&db).await.unwrap();
+        assert_eq!(
+            control.state.lock().unwrap().close_kinds,
+            vec![1, 1],
+            "{mode}"
+        );
+        assert_eq!(
+            scalar_i16(
+                &db,
+                &format!("select pending_close_kind from pong_target_state where id={STATE_ID}")
+            )
+            .await
+            .flatten(),
+            None,
+            "{mode}: 第二次 close 后无活跃报警"
+        );
+        PongAlarmSyncSvc::sync_with_db(&db).await.unwrap();
+        assert_eq!(
+            control.state.lock().unwrap().accepted_triggers,
+            1,
+            "{mode}: 旧 close 不能挡住新轮次 trigger"
+        );
+        assert_eq!(
+            control.state.lock().unwrap().trigger_times,
+            vec![NOW + 40_000],
+            "{mode}"
+        );
+    }
     cleanup(&db).await;
 }

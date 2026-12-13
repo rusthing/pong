@@ -72,6 +72,12 @@ async fn mark_stopped<C: ConnectionTrait>(db: &C, id: u64, _reason: &str) -> Res
                 i64::try_from(wheel_rs::time_utils::now_ms()).unwrap_or(i64::MAX),
             ),
         )
+        // 已有 pending 可能绑定旧轮次；从 Recovered 升级为 Stopped 时不能改绑，
+        // 否则旧 close 完成后会误清等待期间出现的新故障轮次。
+        .col_expr(
+            StateColumn::PendingCloseRound,
+            sea_orm::sea_query::Expr::cust("coalesce(pending_close_round, failure_round)"),
+        )
         .filter(StateColumn::TargetId.eq(target_id))
         // 已确认、已进入失败轮次或曾计算 triggerMs 的状态都可能已有活跃报警。
         // 从未失败的健康/未知目标不制造无意义的 close 待办。若 alarm sync 正
@@ -506,6 +512,34 @@ impl PongTargetSvc {
             .ok_or_else(|| SvcError::NotFound(format!("目标 {id} 不存在")))?;
         if !enabled {
             mark_stopped(&tx, id, "目标已停用，巡检终止").await?;
+        } else if !old.enabled {
+            // 重新启用前，旧轮次若可能已上报，仍需先完成旧 close。随后重置
+            // 连续计数和业务时间，让启用后的首次失败开启独立的新故障轮次；
+            // pending 及其 pending_close_round 不受重置影响。
+            mark_stopped(&tx, id, "重新启用前收口旧巡检轮次").await?;
+            use crate::mo::pong_target_state::{Column as StateColumn, Entity as StateEntity};
+            StateEntity::update_many()
+                .col_expr(StateColumn::FailCount, sea_orm::sea_query::Expr::value(0))
+                .col_expr(
+                    StateColumn::SuccessCount,
+                    sea_orm::sea_query::Expr::value(0),
+                )
+                .col_expr(
+                    StateColumn::BreachSinceMs,
+                    sea_orm::sea_query::Expr::value(None::<i64>),
+                )
+                .col_expr(
+                    StateColumn::LastTriggerMs,
+                    sea_orm::sea_query::Expr::value(None::<i64>),
+                )
+                .col_expr(
+                    StateColumn::RecoveredMs,
+                    sea_orm::sea_query::Expr::value(None::<i64>),
+                )
+                .filter(StateColumn::TargetId.eq(target_id))
+                .exec(&tx)
+                .await
+                .map_err(db_err)?;
         }
         let mut active: TargetActiveModel = old.into_active_model();
         active.enabled = Set(enabled);

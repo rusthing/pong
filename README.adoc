@@ -91,15 +91,23 @@ openssl rand -base64 32
 
 == 数据库
 
-v1 不考虑旧数据兼容。全新 PostgreSQL 数据库依次执行：
+受支持的初始化方式是：**创建空数据库并配置连接，然后直接启动 `pong-svr`**。启动时
+`db_migrate!` 会按版本执行 `pong-svr/migrations/pgsql/` 中的全部 SQL，并写入
+`_sqlx_migrations`；重复启动只执行尚未应用的新版本。不要先手工执行这些建表 SQL 再启动
+服务，否则 sqlx 没有版本记录，会尝试重放旧迁移并因表已存在而失败。
 
-. `pong-svr/migrations/pgsql/*_create-table.sql`
-. `pong-svr/migrations/pgsql/*_create-index.sql`
-. `pong-svr/migrations/pgsql/*_init-data.sql`
+已有数据库升级时直接部署并启动新版本，由 sqlx 执行新增迁移；不要修改或重跑已发布的旧
+迁移。`model/create-table-pgsql.sql` 与 `model/create-index-pgsql.sql` 仅用于 DBA 结构
+评审、测试基线和迁移差异核对，**不是可绕过 `_sqlx_migrations` 的手工初始化脚本**。如
+DBA 必须手工执行 SQL，需另行通过 sqlx 原生迁移流程建立完整版本与 checksum 记录，不能
+只执行 SQL 文件。
 
-服务启动时也会通过 `db_migrate!` 执行 sqlx 迁移。`model/create-table-pgsql.sql` 与
-`model/create-index-pgsql.sql` 是结构基线。MySQL/SQLite 迁移目录仅用于满足框架编译期
-目录检查，v1 只支持 PostgreSQL。
+本次 `20261214120000_add_alarm_close_round.sql` 增加故障轮次字段。升级窗口建议先暂停
+目标变更/报警同步并等待既有 pending close 完成；R4 修复前已经形成“旧 close 与新故障
+交错”的特殊存量行无法还原真实先后顺序，如确有此类行，应在升级后人工核对报警状态，
+不要伪造历史轮次。
+
+MySQL/SQLite 迁移目录仅用于满足框架编译期目录检查，v1 只支持 PostgreSQL。
 
 == 构建与测试
 
@@ -118,7 +126,9 @@ cargo test -p pong-svr --lib probe::
 cargo test -p pong-svr --lib probe_state_machine
 ----
 
-真实 PostgreSQL 租约测试是可选的。先用 psql 在一次性空库执行 `model/` 两份基线，再设置：
+真实 PostgreSQL 测试是可选的，且只应使用一次性临时库。先用 psql 在该空库执行
+`model/create-table-pgsql.sql` 与 `model/create-index-pgsql.sql` 作为**测试表结构基线**
+（此操作仅用于测试，不代表手工初始化部署流程），再设置：
 
 [source,bash]
 ----

@@ -467,6 +467,10 @@ impl PongProbeExecSvc {
             || state.breach_since_ms.is_some()
             || previous.fail_count > 0;
         let has_pending_close = state.pending_close_kind.is_some();
+        let previous_failure_round = state.failure_round;
+        let previous_pending_close_round = state.pending_close_round;
+        let next_failure_round =
+            previous_failure_round.saturating_add(i64::from(transition.new_failure_round));
         let previous_status = previous.status;
         let state_id = state.id;
         let mut active: StateActiveModel = state.into_active_model();
@@ -494,6 +498,14 @@ impl PongProbeExecSvc {
             && previous_status != outcome.status;
         if new_failure_round {
             active.breach_since_ms = Set(Some(now));
+            active.failure_round = Set(next_failure_round);
+            if has_pending_close {
+                // 旧 pending 属于此前轮次，不能被新故障改类；但也不能让后续
+                // close 成功时清掉新轮次。绑定到 pending 创建时的旧轮次。
+                if previous_pending_close_round.is_none() {
+                    active.pending_close_round = Set(Some(previous_failure_round));
+                }
+            }
         }
         if new_failure_round || failure_kind_changed {
             // 新异常轮次，或 unhealthy ↔ error 的内容变化，需要新的业务时间，
@@ -507,10 +519,12 @@ impl PongProbeExecSvc {
         if should_close && may_have_alert && !has_pending_close {
             active.pending_close_kind = Set(Some(1));
             active.pending_close_ms = Set(Some(now));
+            active.pending_close_round = Set(Some(previous_failure_round));
         }
         if should_stop && may_have_alert && !has_pending_close {
             active.pending_close_kind = Set(Some(2));
             active.pending_close_ms = Set(Some(now));
+            active.pending_close_round = Set(Some(previous_failure_round));
         }
         // 关键：读取时的 token 匹配不足以防止“检查后失租”。UPDATE 必须再次
         // 携带 token 条件；影响行数为 0 时整个事务回滚，历史也不能落库。

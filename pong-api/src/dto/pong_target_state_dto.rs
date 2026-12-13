@@ -50,11 +50,15 @@ pub struct PongTargetStateDto {
     /// 当前异常轮次 trigger 幂等时间。
     /// @unit ms
     pub last_trigger_ms: Option<u64>,
+    /// 内部故障轮次序号；通用状态写接口不开放。
+    pub failure_round: u64,
     /// 待收口类别：1=恢复，2=停止。
     pub pending_close_kind: Option<i16>,
     /// 待收口时间。
     /// @unit ms
     pub pending_close_ms: Option<u64>,
+    /// 内部待收口轮次；通用状态写接口不开放。
+    pub pending_close_round: Option<u64>,
     /// 租约令牌。
     /// @len 0..=64
     pub lease_token: Option<String>,
