@@ -44,6 +44,7 @@ import {
   COLUMN_WIDTH_MAX,
   COLUMN_WIDTH_MIN,
   readTablePrefs,
+  shouldCompactPins,
   setColumnWidth,
   writeTablePrefs,
   type TableDensity,
@@ -162,7 +163,7 @@ export interface CrudTabsDef {
  * 行操作能拿到的能力。`openCreate` 用于树形实体「在此节点下添加子节点」：
  * 传入预填值后直接打开新建表单，不必先点新建、再逐个手选父节点与所属应用/分组。
  */
-export interface CrudRowHelpers {
+export interface CrudRowHelpers<T = unknown> {
   reload: () => void;
   /** 打开新建表单；`values` 覆盖默认值，`note` 显示在弹窗说明里。 */
   openCreate: (values?: FormValues, note?: string) => void;
@@ -170,6 +171,11 @@ export interface CrudRowHelpers {
   setFilter: (name: string, value: CrudFilterValue) => void;
   /** 切换左侧分组栏，例如「添加子级」时先切到父节点所属应用。 */
   setScope: (value: string | null) => void;
+  /**
+   * 触发内置删除流程（审核口令预检 + 确认弹窗）。页面若把删除收进自定义
+   * 「更多操作」菜单并把 canDelete 设为 false，就用它接住删除动作。
+   */
+  remove: (row: T) => Promise<void>;
   canCreate: boolean;
 }
 
@@ -200,7 +206,7 @@ interface CrudPageProps<T extends { id: string }> {
    * 表单本体已提交完成；这里失败不应把用户挡在已关闭的弹窗里，调用方自行提示。
    */
   afterCreate?: (values: FormValues, created: T) => void | Promise<void>;
-  rowActions?: (row: T, helpers: CrudRowHelpers) => ReactNode;
+  rowActions?: (row: T, helpers: CrudRowHelpers<T>) => ReactNode;
   emptyDescription?: string;
   /**
    * 左侧分组栏：菜单按应用、权限按权限分组……
@@ -463,6 +469,8 @@ export function CrudPage<T extends { id: string }>({
    */
   const [actionColumnWidth, setActionColumnWidth] = useState(ACTION_COLUMN_WIDTH);
   const actionHeadRef = useRef<HTMLTableCellElement | null>(null);
+  const tableScrollRef = useRef<HTMLDivElement | null>(null);
+  const [compactPins, setCompactPins] = useState(false);
   const queryClient = useQueryClient();
   const toast = useToast();
   const formId = useId();
@@ -830,6 +838,28 @@ export function CrudPage<T extends { id: string }>({
     observer.observe(head);
     return () => observer.disconnect();
   }, [showActions, rows.length]);
+
+  useEffect(() => {
+    const scroll = tableScrollRef.current;
+    if (!scroll) return;
+    const sync = () => {
+      const widthOfPins = (selector: string) => [...scroll.querySelectorAll<HTMLElement>(selector)].reduce(
+        (sum, cell) => sum + cell.getBoundingClientRect().width,
+        0,
+      );
+      const leftWidth = widthOfPins("thead th.crud-pin-left");
+      const rightWidth = widthOfPins("thead th.crud-pin-right");
+      setCompactPins(shouldCompactPins(leftWidth, rightWidth, scroll.clientWidth));
+    };
+    sync();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(sync);
+    observer.observe(scroll);
+    const head = scroll.querySelector("thead tr");
+    if (head) observer.observe(head);
+    return () => observer.disconnect();
+  }, [rows.length, showSortColumn, toggleColumns.length, showActions, actionColumnWidth, regularColumns.length]);
+
   /** 单元格渲染顺序与表头一致；附带的固定信息由列在渲染序列中的位置决定。 */
   const dataColumns = [
     ...regularColumns.map((column, index) => ({ column, pinnedLeft: index === 0, right: undefined as number | undefined })),
@@ -1006,7 +1036,7 @@ export function CrudPage<T extends { id: string }>({
       <td
         style={{ width: sortColumnWidth, minWidth: sortColumnWidth }}
         className={cn(
-          "sticky left-0 z-10 whitespace-nowrap border-r border-b border-line bg-surface px-3 align-middle group-hover:bg-row-hover",
+          "crud-pin-left sticky left-0 z-10 whitespace-nowrap border-r border-b border-line bg-surface px-3 align-middle group-hover:bg-row-hover",
           cellPad,
         )}
       >
@@ -1519,51 +1549,7 @@ export function CrudPage<T extends { id: string }>({
             </div>
           </div>
 
-          {query.isLoading ? (
-            <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto">
-              <LoadingBlock />
-            </div>
-          ) : query.isError ? (
-            <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto">
-              <ErrorBlock
-                title="列表加载失败"
-                error={
-                  query.error instanceof Error
-                    ? query.error
-                    : new Error("操作没有成功，也没有给出原因；请确认登录是否已过期，稍后再试。")
-                }
-                onRetry={() => void query.refetch()}
-              />
-            </div>
-          ) : rows.length === 0 ? (
-            <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto p-4">
-              <EmptyState
-                title={hasActiveFilters || activeScopeLabel ? "没有匹配的记录" : "暂无数据"}
-                description={
-                  hasActiveFilters
-                    ? [
-                        appliedKeyword ? `关键字「${appliedKeyword}」` : null,
-                        hasActiveFilterValues(filters, filterValues) ? "当前筛选条件" : null,
-                        activeScopeLabel ? `分组「${activeScopeLabel}」` : null,
-                      ]
-                        .filter(Boolean)
-                        .join("与") + "下没有记录；可清空关键字、重置筛选或切换到「全部」。"
-                    : activeScopeLabel
-                      ? `分组「${activeScopeLabel}」下还没有记录；可以切到「全部」查看其它分组，或在这里直接新建。`
-                      : emptyDescription ??
-                        "暂时没有查到记录。可能数据还没产生，也可能你的账号没有查看这类数据的权限。"
-                }
-                action={
-                  activeScopeLabel ? (
-                    <Button variant="secondary" onClick={() => selectScope(null)}>
-                      查看全部分组
-                    </Button>
-                  ) : undefined
-                }
-              />
-            </div>
-          ) : (
-            <div className="min-h-0 flex-1 overflow-auto">
+          <div ref={tableScrollRef} data-compact-pins={compactPins || undefined} className="crud-table-scroll min-h-0 flex-1 overflow-auto">
               <table aria-label={`${title}列表`} className="w-full min-w-[760px] border-separate border-spacing-0 text-left">
                 <thead>
                   <tr className="bg-sunken">
@@ -1571,7 +1557,7 @@ export function CrudPage<T extends { id: string }>({
                       <th
                         style={{ width: sortColumnWidth, minWidth: sortColumnWidth }}
                         className={cn(
-                          "sticky left-0 top-0 z-40 whitespace-nowrap border-r border-b border-line bg-sunken px-3 text-left text-[11px] font-semibold text-ink-soft",
+                          "crud-pin-left sticky left-0 top-0 z-40 whitespace-nowrap border-r border-b border-line bg-sunken px-3 text-left text-[11px] font-semibold text-ink-soft",
                           headPad,
                         )}
                       >
@@ -1602,7 +1588,7 @@ export function CrudPage<T extends { id: string }>({
                             "group/head sticky top-0 z-20 whitespace-nowrap border-b border-line-strong bg-sunken px-3 text-left text-[11px] font-semibold text-ink-soft",
                             headPad,
                             // 首列即身份/名称列：无论有无排序列都左固定；与排序列同级，高于普通表头和固定单元格。
-                            index === 0 && "z-40 border-r border-line",
+                            index === 0 && "crud-pin-left z-40 border-r border-line",
                             index === 0 && !showSortColumn && "left-0",
                           )}
                         >
@@ -1688,7 +1674,7 @@ export function CrudPage<T extends { id: string }>({
                         key={column.key}
                         style={{ right: toggleRight(index), width: TOGGLE_COLUMN_WIDTH, minWidth: TOGGLE_COLUMN_WIDTH }}
                         className={cn(
-                          "sticky top-0 z-40 whitespace-nowrap border-l border-b border-line bg-sunken px-3 text-left text-[11px] font-semibold text-ink-soft",
+                          "crud-pin-right sticky top-0 z-40 whitespace-nowrap border-l border-b border-line bg-sunken px-3 text-left text-[11px] font-semibold text-ink-soft",
                           headPad,
                           PIN_RIGHT_SHADOW,
                         )}
@@ -1701,7 +1687,7 @@ export function CrudPage<T extends { id: string }>({
                         ref={actionHeadRef}
                         style={{ width: ACTION_COLUMN_WIDTH }}
                         className={cn(
-                          "sticky right-0 top-0 z-40 whitespace-nowrap border-l border-b border-line bg-sunken px-3 text-left text-[11px] font-semibold text-ink-soft",
+                          "crud-pin-right sticky right-0 top-0 z-40 whitespace-nowrap border-l border-b border-line bg-sunken px-3 text-left text-[11px] font-semibold text-ink-soft",
                           headPad,
                           PIN_RIGHT_SHADOW,
                         )}
@@ -1712,7 +1698,55 @@ export function CrudPage<T extends { id: string }>({
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleRows.map((row) => (
+                  {query.isLoading || query.isError || rows.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={Number(showSortColumn) + dataColumns.length + toggleColumns.length + Number(showActions)}
+                        className="border-b border-line px-3 py-2"
+                      >
+                        <div className="flex min-h-[240px] items-center justify-center">
+                          {query.isLoading ? (
+                            <LoadingBlock />
+                          ) : query.isError ? (
+                            <ErrorBlock
+                              title="列表加载失败"
+                              error={
+                                query.error instanceof Error
+                                  ? query.error
+                                  : new Error("操作没有成功，也没有给出原因；请确认登录是否已过期，稍后再试。")
+                              }
+                              onRetry={() => void query.refetch()}
+                            />
+                          ) : (
+                            <EmptyState
+                              title={hasActiveFilters || activeScopeLabel ? "没有匹配的记录" : "暂无数据"}
+                              description={
+                                hasActiveFilters
+                                  ? [
+                                      appliedKeyword ? `关键字「${appliedKeyword}」` : null,
+                                      hasActiveFilterValues(filters, filterValues) ? "当前筛选条件" : null,
+                                      activeScopeLabel ? `分组「${activeScopeLabel}」` : null,
+                                    ]
+                                      .filter(Boolean)
+                                      .join("与") + "下没有记录；可清空关键字、重置筛选或切换到「全部」。"
+                                  : activeScopeLabel
+                                    ? `分组「${activeScopeLabel}」下还没有记录；可以切到「全部」查看其它分组，或在这里直接新建。`
+                                    : emptyDescription ??
+                                      "暂时没有查到记录。可能数据还没产生，也可能你的账号没有查看这类数据的权限。"
+                              }
+                              action={
+                                activeScopeLabel ? (
+                                  <Button variant="secondary" onClick={() => selectScope(null)}>
+                                    查看全部分组
+                                  </Button>
+                                ) : undefined
+                              }
+                            />
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ) : visibleRows.map((row) => (
                     <tr
                       key={row.id}
                       data-sort-row-id={row.id}
@@ -1754,11 +1788,11 @@ export function CrudPage<T extends { id: string }>({
                           "border-b border-line/80 px-3 align-middle text-[12.5px] text-ink-soft",
                           cellPad,
                           (column.align === "right" || column.type === "number") && "text-right tabular-nums",
-                          pinnedLeft && "sticky z-[15] border-r border-line bg-surface group-hover:bg-row-hover",
+                          pinnedLeft && "crud-pin-left sticky z-[15] border-r border-line bg-surface group-hover:bg-row-hover",
                           pinnedLeft && !showSortColumn && "left-0",
                               right !== undefined &&
                                 cn(
-                                  "sticky z-[15] border-l border-line bg-surface group-hover:bg-row-hover",
+                                  "crud-pin-right sticky z-[15] border-l border-line bg-surface group-hover:bg-row-hover",
                                   PIN_RIGHT_SHADOW,
                                 ),
                               column.className,
@@ -1799,7 +1833,7 @@ export function CrudPage<T extends { id: string }>({
                         <td
                           style={{ width: ACTION_COLUMN_WIDTH }}
                           className={cn(
-                            "sticky right-0 z-[15] whitespace-nowrap border-l border-b border-line bg-surface px-3 text-right group-hover:bg-row-hover",
+                            "crud-pin-right sticky right-0 z-[15] whitespace-nowrap border-l border-b border-line bg-surface px-3 text-right group-hover:bg-row-hover",
                             actionCellPad,
                             PIN_RIGHT_SHADOW,
                           )}
@@ -1810,6 +1844,7 @@ export function CrudPage<T extends { id: string }>({
                               openCreate,
                               setFilter: updateFilter,
                               setScope: selectScope,
+                              remove,
                               canCreate,
                             })}
                             {canEdit && (
@@ -1837,7 +1872,6 @@ export function CrudPage<T extends { id: string }>({
                 </tbody>
               </table>
             </div>
-          )}
 
           {/* 分页固定在卡片底部，不随表格区滚动；树形表整棵树常驻，不分页 */}
           {!isTreeTable && (

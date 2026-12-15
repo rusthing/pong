@@ -4,6 +4,7 @@ import { Puzzle } from "lucide-react";
 import { useAuth } from "@/auth/AuthContext";
 import { RequireAuth, RequirePerm } from "@/auth/RequireAuth";
 import { AppShell } from "@/components/layout/AppShell";
+import { useScopedAppMenus } from "@/components/layout/use-shell-apps";
 import { Badge, Button, EmptyState, PageHeader, Panel, Spinner } from "@/components/ui/primitives";
 import { LoginPage } from "@/pages/LoginPage";
 import { ProfilePage } from "@/pages/ProfilePage";
@@ -89,12 +90,18 @@ function renderMenu(menu: AdmMenuVo) {
 }
 
 export function AppRoutes() {
-  const { authz, authzError, authzLoading, refreshAuthz } = useAuth();
+  const { session, authz, authzError, authzLoading, authzFresh, refreshAuthz } = useAuth();
+  const {
+    menus: scopedMenus,
+    pending: appsPending,
+    error: appsError,
+    retry: retryApps,
+  } = useScopedAppMenus(authz?.menus, authz?.ephemeral === true);
 
   const menuRoutes = useMemo(() => {
     const seen = new Set<string>();
     const routes: Array<{ path: string; menu: AdmMenuVo }> = [];
-    const sorted = [...(authz?.menus ?? [])].sort(
+    const sorted = [...scopedMenus].sort(
       (a, b) => a.treeCode.localeCompare(b.treeCode) || a.id.localeCompare(b.id),
     );
     for (const menu of sorted) {
@@ -106,7 +113,7 @@ export function AppRoutes() {
       routes.push({ path, menu });
     }
     return routes;
-  }, [authz?.menus]);
+  }, [scopedMenus]);
 
   const staticRoutes = useMemo(() => {
     const seen = new Set(menuRoutes.map((item) => item.path));
@@ -115,14 +122,14 @@ export function AppRoutes() {
 
   const rootMenu = useMemo(
     () =>
-      (authz?.menus ?? []).find(
+      scopedMenus.find(
         (menu) =>
           menu.path === "/" &&
           menu.linkType === 1 &&
           menu.enabled !== false &&
           !isCrossShell(menu),
       ) ?? null,
-    [authz?.menus],
+    [scopedMenus],
   );
 
   const defaultPath =
@@ -130,12 +137,17 @@ export function AppRoutes() {
       .filter(({ menu }) => Boolean(resolveComponent(menu.component)))
       .map(({ menu }) => menu.path)
       .find((path) => path && path !== "/") ?? null;
-  const pendingFallback = authzLoading && !authz;
-  const errorFallback = Boolean(authzError) && !authz;
+  const pendingFallback = (authzLoading && !authz) || appsPending;
+  const errorFallback = (Boolean(authzError) && !authz) || Boolean(appsError);
+  const scopeErrorMessage = appsError instanceof Error ? appsError.message : undefined;
+  const retryScope = () => {
+    if (appsError) retryApps();
+    else refreshAuthz();
+  };
   const fallback = pendingFallback ? (
     <AuthzPendingPage />
   ) : errorFallback ? (
-    <AuthzErrorPage message={authzError} onRetry={refreshAuthz} />
+    <AuthzErrorPage message={scopeErrorMessage ?? authzError} onRetry={retryScope} />
   ) : (
     <NotFoundPage />
   );
@@ -143,7 +155,7 @@ export function AppRoutes() {
   const indexElement = pendingFallback ? (
     <AuthzPendingPage />
   ) : errorFallback ? (
-    <AuthzErrorPage message={authzError} onRetry={refreshAuthz} />
+    <AuthzErrorPage message={scopeErrorMessage ?? authzError} onRetry={retryScope} />
   ) : rootMenu && appConfig.renderRootMenu ? (
     renderMenu(rootMenu)
   ) : defaultPath ? (
@@ -151,6 +163,20 @@ export function AppRoutes() {
   ) : (
     <NoMenuPage />
   );
+
+  // 目录未就绪/失败时，静态业务路由和权限门也不能抢先渲染。
+  const scopeGate = appsPending ? (
+    <AuthzPendingPage />
+  ) : appsError ? (
+    <AuthzErrorPage message={scopeErrorMessage ?? authzError} onRetry={retryScope} />
+  ) : null;
+  if (scopeGate) return scopeGate;
+  // 例外页可以没有单一 URN，但不能绕过当前 /me 的新鲜度门。
+  if (session && !authzFresh) {
+    return authzError
+      ? <AuthzErrorPage message={authzError} onRetry={refreshAuthz} />
+      : <AuthzPendingPage />;
+  }
 
   return (
     <Routes>
