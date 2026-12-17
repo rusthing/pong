@@ -844,7 +844,9 @@ fn build_policy_with_rules(
         hold_ms: Some(None),
         // 留空表示使用本策略事件码对应的消息配置。
         msg_event_code: Some(None),
+        // 拨测没有可判定的恢复条件：禁止窗口自动恢复，但允许人工按当前事实收尾。
         auto_recover: Some(false),
+        allow_manual_close: Some(true),
         remark: Some(spec.remark.clone()),
         enabled: Some(true),
         _current_user_id: U64(SYS_OPERATOR_USER_ID),
