@@ -75,8 +75,10 @@
   --color-accent: var(--accent, #4096ff);
   --color-accent-strong: #7db5ff;
   --color-accent-soft: var(--accent-soft, rgba(10, 132, 255, 0.2));
+  --color-on-accent: #0b1220;
   --color-danger: var(--danger, #ff8b81);
   --color-danger-soft: var(--danger-soft, rgba(255, 69, 58, 0.17));
+  --color-on-danger: #2a1210;
   --color-warn: var(--warn, #f5c25c);
   --color-warn-soft: var(--warn-soft, rgba(255, 159, 10, 0.17));
   --color-success: var(--ok, #5fdc96);
@@ -89,6 +91,7 @@
   --color-group-head: rgba(255, 255, 255, 0.085);
   --color-guide: var(--line-strong, rgba(255, 255, 255, 0.15));
   --color-focus: var(--accent, #4096ff);
+  --color-scrim: rgb(0 0 0 / 58%);
   --pong-bg: var(--canvas, var(--body-bg, #1a1a1e));
   --pong-border: var(--line, rgba(255, 255, 255, 0.085));
   --pong-border-strong: var(--line-strong, rgba(255, 255, 255, 0.15));
