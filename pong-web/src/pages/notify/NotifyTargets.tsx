@@ -10,6 +10,7 @@
  * 「看着像某项自己的接收人，其实改了会影响所有人」。
  */
 
+import { Pencil, Trash2 } from 'lucide-react';
 import { SpecTable } from '../../components/SpecTable';
 import { App, Alert, Button, Checkbox, Empty, Form, Input, Select, Space, Tag, Typography, useAuditConfirm } from '@/components/ui/compat';
 import { Modal } from '@/components/ui/compat';
@@ -362,13 +363,13 @@ export function NotifyTargets() {
                 fixed: 'right',
                 render: (_, row) => (
                   <Space size={4}>
-                    <Button size="small" onClick={() => openEdit(row)}>编辑</Button>
-                    <Button size="small" danger onClick={() => void auditConfirm({
+                    <Button size="small" icon={<Pencil size={13} />} onClick={() => openEdit(row)} aria-label="编辑" title="编辑" />
+                    <Button size="small" danger icon={<Trash2 size={13} />} onClick={() => void auditConfirm({
                       title: '确认删除这个消息目标？',
                       content: '删除后立即生效，这一项的报警会少一个接收目标。请输入审核口令。',
                       okText: '删除',
                       onOk: () => removeTarget(row),
-                    }).catch((error) => toast.error(error instanceof Error ? error.message : String(error)))}>删除</Button>
+                    }).catch((error) => toast.error(error instanceof Error ? error.message : String(error)))} aria-label="删除" title="删除" />
                   </Space>
                 ),
               },

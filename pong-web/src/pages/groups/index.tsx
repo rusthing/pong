@@ -153,8 +153,18 @@ export default function GroupsPage() {
               render: (_, row) => (
                 <div className="flex items-center gap-1">
                   <Button size="xs" variant="ghost" icon={<Plus size={12} />} onClick={() => openCreate(row.treeCode)}>子分组</Button>
-                  <Button size="xs" variant="ghost" icon={<Pencil size={12} />} onClick={() => openEdit(row)}>编辑</Button>
-                  <Button size="xs" variant="ghost" icon={<Trash2 size={12} />} className="text-danger hover:bg-danger-soft" onClick={() => remove(row)}>删除</Button>
+                  {/* 编辑 / 删除只留图标 + hint，文字会挤占 230px 的操作列 */}
+                  <Button
+                    size="xs" variant="ghost" icon={<Pencil size={12} />}
+                    aria-label={`编辑「${row.name}」`} title={`编辑「${row.name}」`}
+                    onClick={() => openEdit(row)}
+                  />
+                  <Button
+                    size="xs" variant="ghost" icon={<Trash2 size={12} />}
+                    className="text-danger hover:bg-danger-soft"
+                    aria-label={`删除「${row.name}」`} title={`删除「${row.name}」`}
+                    onClick={() => remove(row)}
+                  />
                 </div>
               ),
             },

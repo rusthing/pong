@@ -572,7 +572,7 @@ export const Drawer = function Drawer({ open, title, onClose, width = 560, child
 
 /** 固定定位菜单，避免被高密度表格的 overflow 容器裁切。 */
 export function Dropdown({ menu, children, trigger: _trigger = ["click"], placement: _placement }: {
-  menu: { items: Array<{ key?: string; label?: ReactNode; danger?: boolean; disabled?: boolean; type?: string; onClick?: () => void }>; onClick?: (info: { key: string }) => void };
+  menu: { items: Array<{ key?: string; label?: ReactNode; icon?: ReactNode; danger?: boolean; disabled?: boolean; type?: string; onClick?: () => void }>; onClick?: (info: { key: string }) => void };
   children: ReactElement; trigger?: string[]; placement?: string;
 }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -598,12 +598,12 @@ export function Dropdown({ menu, children, trigger: _trigger = ["click"], placem
     {open && createPortal(<div className="fixed z-[75] w-[190px] overflow-hidden rounded-lg border border-line bg-surface py-1 shadow-float" style={{ left: pos.x, top: pos.y }} onClick={(event) => event.stopPropagation()}>
       {menu.items.map((item, index) => item.type === "divider" ? <div key={`divider-${index}`} className="my-1 h-px bg-line" /> : (
         <button key={item.key} type="button" disabled={item.disabled}
-          className={cn("block w-full px-3 py-2 text-left text-[12.5px] hover:bg-sunken disabled:opacity-45", item.danger ? "text-danger" : "text-ink-soft")}
+          className={cn("flex w-full items-center gap-2 px-3 py-2 text-left text-[12.5px] hover:bg-sunken disabled:opacity-45", item.danger ? "text-danger" : "text-ink-soft")}
           onClick={() => {
             setOpen(false);
             item.onClick?.();
             if (item.key) menu.onClick?.({ key: item.key });
-          }}>{item.label}</button>
+          }}>{item.icon ? <span className="inline-flex shrink-0 items-center">{item.icon}</span> : null}{item.label}</button>
       ))}
     </div>, overlayPortalTarget())}
   </>;

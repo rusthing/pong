@@ -35,16 +35,7 @@ import { flattenGroups } from '@/lib/group-tree';
 import { SpecTable } from '@/components/SpecTable';
 import { StatusBadge } from '@/components/StatusTag';
 import { ProbeResultView } from '@/components/ProbeResultView';
-import {
-  Badge,
-  Button,
-  ErrorBlock,
-  Input,
-  PageHeader,
-  SearchInput,
-  Select,
-  Switch,
-} from '@/components/ui/primitives';
+import { Badge, Button, ErrorBlock, Input, PageHeader, ResetFiltersButton, SearchInput, Select, Switch } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/overlay';
 import { Alert, Modal, useAuditConfirm } from '@/components/ui/compat';
 import { TargetForm } from './TargetForm';
@@ -295,7 +286,7 @@ export default function TargetsPage() {
               className="w-[240px]"
               ariaLabel="搜索拨测目标"
             />
-            <Button size="sm" variant="ghost" onClick={resetFilters}>重置</Button>
+            <ResetFiltersButton onReset={resetFilters} />
             <Button size="sm" variant="ghost" icon={<RefreshCw size={13} />} onClick={page.reload}>刷新</Button>
           </div>
 
@@ -390,7 +381,7 @@ export default function TargetsPage() {
                   title: '操作', key: 'actions', width: 300, fixed: 'right', sortable: false,
                   render: (_, row) => (
                     <div className="flex flex-wrap items-center gap-1" onClick={(event) => event.stopPropagation()}>
-                      <Button size="xs" variant="ghost" icon={<Pencil size={12} />} onClick={() => openEdit(row)}>编辑</Button>
+                      <Button size="xs" variant="ghost" icon={<Pencil size={12} />} onClick={() => openEdit(row)} aria-label="编辑" title="编辑" />
                       <Button size="xs" variant="ghost" disabled={busyId === row.id} onClick={() => void testSaved(row)}>试跑</Button>
                       <Button size="xs" variant="ghost" icon={<Play size={12} />} disabled={busyId === row.id} onClick={() => void runSaved(row)}>执行</Button>
                       <Button size="xs" variant="ghost" icon={<BellOff size={12} />} onClick={() => openSilence(row)}>静默</Button>

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { RefreshCw, Search } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { RefreshCw, RotateCcw } from 'lucide-react';
 import type { Id, PongProbeRunVo, PongTargetVo, ProbeProtocol, ProbeStatus } from '@/api/types';
 import { runApi } from '@/api/run';
 import { targetApi } from '@/api/target';
@@ -44,6 +44,19 @@ export default function RunsPage() {
   });
 
   const apply = () => page.search(filters());
+  // 及时查询：时间与关键字停顿 350ms 自动提交，工具栏不再放「查询」按钮。
+  const firstRun = useRef(true);
+  useEffect(() => {
+    if (firstRun.current) {
+      firstRun.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => page.search(filters()), 350);
+    return () => window.clearTimeout(timer);
+    // filters 由上面的 state 派生，依赖只列真正变化的输入
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keyword, begin, end]);
+
   const reset = () => {
     setTargetId(''); setStatus(''); setProtocol(''); setManual(''); setBegin(''); setEnd(''); setKeyword('');
     page.search({});
@@ -78,9 +91,16 @@ export default function RunsPage() {
           <Input type="datetime-local" className="w-[185px]" aria-label="开始时间" value={begin} max={end || undefined} onChange={(event) => setBegin(event.target.value)} />
           <span className="text-[11.5px] text-muted">至</span>
           <Input type="datetime-local" className="w-[185px]" aria-label="结束时间" value={end} min={begin || undefined} onChange={(event) => setEnd(event.target.value)} />
-          <Input className="w-[190px]" value={keyword} onChange={(event) => setKeyword(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') apply(); }} placeholder="目标名称 / 编码 / 错误" />
-          <Button size="sm" variant="primary" icon={<Search size={13} />} onClick={apply}>查询</Button>
-          <Button size="sm" variant="ghost" onClick={reset}>重置</Button>
+          <Input className="w-[190px]" value={keyword} onChange={(event) => setKeyword(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); apply(); } }} placeholder="目标名称 / 编码 / 错误" />
+          <button
+            type="button"
+            aria-label="重置筛选条件"
+            title="重置筛选条件"
+            onClick={reset}
+            className="inline-flex size-8 items-center justify-center rounded-md border border-transparent text-muted transition-colors hover:bg-sunken hover:text-ink"
+          >
+            <RotateCcw size={15} />
+          </button>
         </div>
         {page.error && <ErrorBlock error={page.error} title="运行记录加载失败" onRetry={page.reload} />}
         {!page.error && (

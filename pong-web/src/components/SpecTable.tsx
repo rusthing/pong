@@ -179,9 +179,8 @@ export function SpecTable<T extends object>({
       <div className="flex shrink-0 flex-wrap items-center gap-2 pb-2">
         {toolbarLeft}
         <div className="ml-auto flex items-center gap-1 text-[11.5px] text-muted">
-          {page?.showTotal ? page.showTotal(total, [(current - 1) * pageSize + 1, Math.min(current * pageSize, total)]) : <span className="mr-1">共 {total} 条</span>}
           {onReload && tools.includes("refresh") && (
-            <Button size="xs" variant="ghost" aria-label="刷新" icon={<RefreshCw size={13} />} onClick={onReload}>刷新</Button>
+            <Button size="xs" variant="ghost" aria-label="刷新数据" title="刷新数据" icon={<RefreshCw size={13} />} onClick={onReload} />
           )}
           {tools.includes("columns") && (
             <div className="relative">
@@ -209,9 +208,7 @@ export function SpecTable<T extends object>({
             </select>
           )}
           {tools.includes("fullscreen") && (
-            <Button size="xs" variant="ghost" aria-label="全屏" icon={fullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />} onClick={() => setFullscreen((value) => !value)}>
-              {fullscreen ? "退出" : "全屏"}
-            </Button>
+            <Button size="xs" variant="ghost" aria-label={fullscreen ? "退出全屏" : "全屏"} title={fullscreen ? "退出全屏" : "全屏"} icon={fullscreen ? <Minimize2 size={13} /> : <Maximize2 size={13} />} onClick={() => setFullscreen((value) => !value)} />
           )}
         </div>
       </div>
@@ -345,9 +342,20 @@ export function SpecTable<T extends object>({
         </table>
       </div>
 
+      {!page && (
+        <div className="flex shrink-0 items-center border-t border-line px-1 py-2 text-[12px] text-muted">
+          <span>共 {total} 条</span>
+        </div>
+      )}
+
       {page && (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-line px-1 py-2 text-[12px] text-muted">
-          <span>第 {current} / {pages} 页</span>
+          <span>
+            {page?.showTotal
+              ? page.showTotal(total, [(current - 1) * pageSize + 1, Math.min(current * pageSize, total)])
+              : `共 ${total} 条`}
+            {" · "}第 {current} / {pages} 页
+          </span>
           <div className="flex items-center gap-2">
             {page.showSizeChanger && (
               <select aria-label="每页条数" value={pageSize} className="h-7 rounded-md border border-line bg-surface px-1" onChange={(event) => page.onChange?.(1, Number(event.target.value))}>
