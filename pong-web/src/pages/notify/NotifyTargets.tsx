@@ -359,7 +359,8 @@ export function NotifyTargets() {
               },
               {
                 title: '操作',
-                width: 140,
+                // 两个图标按钮（编辑 / 删除）：正好放下的宽度，SpecTable 是 table-fixed，写宽了不会自动收
+                width: 96,
                 fixed: 'right',
                 render: (_, row) => (
                   <Space size={4}>

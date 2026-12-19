@@ -14,6 +14,7 @@ import {
 } from "./primitives";
 import { Drawer as KitDrawer, Modal as KitModal, overlayPortalTarget, useConfirm, useToast } from "./overlay";
 import { AuditPasswordField, verifyAuditPassword } from "./audit-password";
+import { DateRangePicker } from "./date-range-picker";
 import { TreeExpandControls } from "./tree-expand-controls";
 import { copyText, cn } from "@/lib/utils";
 import { Form } from "../form";
@@ -360,27 +361,30 @@ export function DatePicker({
     aria-label={placeholder ?? "选择时间"} onChange={(event) => onChange?.(event.target.value ? dayjs(event.target.value) : null)} />;
 }
 DatePicker.RangePicker = function RangePicker({
-  value, onChange, disabled, style, placeholder, allowEmpty: _allowEmpty, presets, showTime: _showTime, allowClear: _allowClear,
+  value, onChange, disabled, style, placeholder: _placeholder, allowEmpty: _allowEmpty, presets, showTime: _showTime, allowClear: _allowClear,
 }: {
   value?: [Dayjs | null, Dayjs | null] | null;
   onChange?: (value: [Dayjs | null, Dayjs | null] | null) => void;
   disabled?: boolean | [boolean, boolean]; style?: CSSProperties; placeholder?: [string, string];
   allowEmpty?: [boolean, boolean]; allowClear?: boolean; presets?: Array<{ label: string; value: [Dayjs, Dayjs] }>; showTime?: boolean;
 }) {
-  const startDisabled = Array.isArray(disabled) ? disabled[0] : disabled;
-  const endDisabled = Array.isArray(disabled) ? disabled[1] : disabled;
+  // 统一走共享的时间范围组件：收起态一个按钮，展开后左列快捷区间（业务预设在上面）、
+  // 右侧手填起止；不再并排两个 datetime-local 输入框。
+  const format = (unit: Dayjs | null | undefined) => (unit && unit.isValid() ? unit.format("YYYY-MM-DDTHH:mm") : "");
   return (
-    <span className="flex flex-wrap items-center gap-1" style={style}>
-      <KitInput type="datetime-local" step={1} className="min-w-[175px] flex-1" value={toInputValue(value?.[0])}
-        disabled={startDisabled} aria-label={placeholder?.[0] ?? "开始时间"}
-        onChange={(event) => onChange?.([event.target.value ? dayjs(event.target.value) : null, value?.[1] ?? null])} />
-      <span className="text-muted">至</span>
-      <KitInput type="datetime-local" step={1} className="min-w-[175px] flex-1" value={toInputValue(value?.[1])}
-        disabled={endDisabled} aria-label={placeholder?.[1] ?? "结束时间"}
-        onChange={(event) => onChange?.([value?.[0] ?? null, event.target.value ? dayjs(event.target.value) : null])} />
-      {presets?.map((preset) => <button key={preset.label} type="button" className="rounded border border-line px-1.5 py-1 text-[11px] text-muted"
-        onClick={() => onChange?.(preset.value)}>{preset.label}</button>)}
-    </span>
+    <DateRangePicker
+      style={style}
+      precision="datetime"
+      disabled={disabled === true}
+      value={{ start: format(value?.[0]), end: format(value?.[1]) }}
+      onChange={(next) =>
+        onChange?.([next.start ? dayjs(next.start) : null, next.end ? dayjs(next.end) : null])
+      }
+      presets={presets?.map((preset) => ({
+        label: preset.label,
+        value: { start: format(preset.value[0]), end: format(preset.value[1]) },
+      }))}
+    />
   );
 };
 

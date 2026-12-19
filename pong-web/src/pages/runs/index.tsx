@@ -16,6 +16,14 @@ import { SpecTable } from '@/components/SpecTable';
 import { StatusBadge } from '@/components/StatusTag';
 import { ProbeResultView } from '@/components/ProbeResultView';
 import { Button, ErrorBlock, Input, PageHeader, Select } from '@/components/ui/primitives';
+import { DateRangePicker } from '@/components/ui/date-range-picker';
+import { minuteText } from '@/lib/date-range';
+
+/** 相对窗口：结束取「现在」，分钟精度。 */
+function relativeRange(hours: number): { start: string; end: string } {
+  const end = new Date();
+  return { start: minuteText(new Date(end.getTime() - hours * 3_600_000)), end: minuteText(end) };
+}
 
 export default function RunsPage() {
   const page = usePaged<PongProbeRunVo>(runApi.page, {}, 20);
@@ -88,9 +96,17 @@ export default function RunsPage() {
             <option value="true">手动执行</option>
             <option value="false">定时执行</option>
           </Select>
-          <Input type="datetime-local" className="w-[185px]" aria-label="开始时间" value={begin} max={end || undefined} onChange={(event) => setBegin(event.target.value)} />
-          <span className="text-[11.5px] text-muted">至</span>
-          <Input type="datetime-local" className="w-[185px]" aria-label="结束时间" value={end} min={begin || undefined} onChange={(event) => setEnd(event.target.value)} />
+          <DateRangePicker
+            label="开始时间"
+            precision="datetime"
+            value={{ start: begin, end }}
+            onChange={(next) => { setBegin(next.start ?? ''); setEnd(next.end ?? ''); }}
+            presets={[
+              { label: '最近 1 小时', value: () => relativeRange(1) },
+              { label: '最近 24 小时', value: () => relativeRange(24) },
+              { label: '最近 7 天', value: () => relativeRange(24 * 7) },
+            ]}
+          />
           <Input className="w-[190px]" value={keyword} onChange={(event) => setKeyword(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); apply(); } }} placeholder="目标名称 / 编码 / 错误" />
           <button
             type="button"
