@@ -72,6 +72,7 @@
 {"m":"GET","p":"/pong/target/search/list","a":"authz","g":"013001001"}
 {"m":"GET","p":"/pong/target/search/list-ex","a":"authz","g":"013001001"}
 {"m":"GET","p":"/pong/target/search/page","a":"authz","g":"013001001"}
+{"m":"GET","p":"/pong/target/search/page-by-group","a":"authz","g":"013001001","o":"query"}
 {"m":"GET","p":"/pong/target/search/page-ex","a":"authz","g":"013001001"}
 {"m":"GET","p":"/pong/target/search/{id}","a":"authz","g":"013001001"}
 {"m":"GET","p":"/pong/target/{id}","a":"authz","g":"013001001"}
