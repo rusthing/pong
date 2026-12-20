@@ -1,7 +1,14 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { Tree, TreeSelect, defaultExpandedKeys, type LegacyTreeNode } from "./compat";
+import {
+  AutoComplete,
+  Select,
+  Tree,
+  TreeSelect,
+  defaultExpandedKeys,
+  type LegacyTreeNode,
+} from "./compat";
 
 const nodes: LegacyTreeNode[] = [
   { key: "root", title: "根分组", children: [{ key: "child", title: "子分组" }] },
@@ -41,5 +48,24 @@ describe("兼容 Tree 的展开状态", () => {
     expect(html).not.toContain("showsearch");
     expect(html).not.toContain("treedefaultexpandall");
     expect(html).not.toContain("treenodefilterprop");
+  });
+});
+
+describe("兼容 Select / AutoComplete 的属性收敛", () => {
+  it("不把 antd 渲染属性透传到原生 DOM", () => {
+    const select = renderToStaticMarkup(createElement(Select, {
+      options: [{ value: 0, label: "文件列" }],
+      // 用可序列化标记：函数型 labelRender 在 SSR 中本来就不会出现，旧实现会漏检。
+      labelRender: "should-not-reach-dom",
+      notFoundContent: "should-not-reach-dom",
+    } as never));
+    expect(select).not.toMatch(/labelRender|labelrender/i);
+    expect(select).not.toMatch(/notFoundContent|notfoundcontent/i);
+
+    const autoComplete = renderToStaticMarkup(createElement(AutoComplete, {
+      options: [{ value: "demo_users" }],
+      notFoundContent: "无数据",
+    }));
+    expect(autoComplete).not.toMatch(/notFoundContent|notfoundcontent/i);
   });
 });
