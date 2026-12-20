@@ -8,6 +8,7 @@ use robotech::macros::router;
     ("/pong/target/enabled", post(enabled)),
     ("/pong/target/silence", post(silence)),
     ("/pong/target/page-by-group", get(page_by_group)),
+    ("/pong/target/search/page-by-group", get(search_page_by_group)),
     ("/pong/target/overview", get(overview)),
     ("/pong/target/scan-config", get(scan_config)),
     ("/pong/target/runs", get(runs)),

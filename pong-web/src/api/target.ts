@@ -22,6 +22,9 @@ export const targetApi = {
       _page: undefined,
       _size: undefined,
     }),
+  /** 分组树 + 通用检索参数（列筛选、关键字、排序、分页）分页，口径同 `/{crud}/search/page`。 */
+  searchPageByGroup: (params: QueryParams) =>
+    apiGetPage<PongTargetListItemVo>(`${BASE}/search/page-by-group`, params),
   get: (id: Id) => apiGet<PongTargetVo>(`${BASE}/${id}`),
   list: () => apiGetList<PongTargetVo>(`${BASE}/list`),
   add: (input: PongTargetInput) => apiPost<PongTargetVo>(BASE, input),

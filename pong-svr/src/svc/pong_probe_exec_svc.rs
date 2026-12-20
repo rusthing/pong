@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use idworker::next_id;
 use robotech::api::{PageRx, Ro, U64};
-use robotech::dao::DaoError;
+use robotech::dao::{DaoError, SearchParams, build_search_condition};
 use robotech::db::get_db_conn;
 use sea_orm::{
     ActiveModelTrait, ColumnTrait, Condition, DatabaseConnection, EntityTrait, IntoActiveModel,
@@ -668,6 +668,119 @@ impl PongProbeExecSvc {
         }
 
         let paginator = query
+            .order_by_desc(TargetColumn::UpdateMs)
+            .paginate(db.as_ref(), size);
+        let total = paginator
+            .num_items()
+            .await
+            .map_err(|e| robotech::svc::SvcError::Dao(DaoError::Db(e)))?;
+        let rows = paginator
+            .fetch_page(page.saturating_sub(1))
+            .await
+            .map_err(|e| robotech::svc::SvcError::Dao(DaoError::Db(e)))?;
+        let list = Self::attach_states(db.as_ref(), rows, None).await?;
+        Ok(Ro::success("查询成功".to_string()).extra(Some(PageRx {
+            list,
+            total: U64(total),
+            page_num: U64(page),
+        })))
+    }
+
+    /// 按分组子树 + 通用检索参数分页查询目标，并合并最新状态。
+    ///
+    /// 分组（`tree_code`，`__ungrouped` 表示未分组）与探测状态（`status`，来自
+    /// 一对一状态表）都不是 `pong_target` 的实体列，仍按业务参数处理；其余字段
+    /// 条件、`_keyword`、`_orderBy`、`_page`、`_size` 一律由 [`SearchParams`] 解析，
+    /// 与框架 `/{crud}/search/page` 的口径完全一致，前端列筛选参数可直接下发。
+    pub async fn search_page_by_group(
+        params: SearchParams,
+    ) -> Result<Ro<PageRx<PongTargetListItemVo>>, robotech::svc::SvcError> {
+        let raw = params.to_query_map();
+        let page = params.page().0.max(1);
+        let size = params.size().0.clamp(1, 200);
+        let db = get_db_conn()?;
+        let mut query = TargetEntity::find();
+
+        let tree_code = raw
+            .get("tree_code")
+            .map(|v| v.trim().to_string())
+            .unwrap_or_default();
+        if !tree_code.is_empty() {
+            if tree_code == "__ungrouped" {
+                query = query.filter(TargetColumn::GroupId.is_null());
+            } else {
+                let ids: Vec<i64> = GroupEntity::find()
+                    .filter(GroupColumn::TreeCode.starts_with(&tree_code))
+                    .all(db.as_ref())
+                    .await
+                    .map_err(|e| robotech::svc::SvcError::Dao(DaoError::Db(e)))?
+                    .into_iter()
+                    .map(|group| group.id)
+                    .collect();
+                if ids.is_empty() {
+                    return Ok(Ro::success("查询成功".to_string()).extra(Some(PageRx {
+                        list: Vec::new(),
+                        total: U64(0),
+                        page_num: U64(page),
+                    })));
+                }
+                query = query.filter(TargetColumn::GroupId.is_in(ids));
+            }
+        }
+
+        query = query.filter(build_search_condition(
+            &params,
+            &[TargetColumn::Code, TargetColumn::Name, TargetColumn::Address],
+        ));
+
+        let status_op = raw.get("status-op").map(|v| v.trim().to_string());
+        let mut statuses: Vec<i16> = Vec::new();
+        if let Some(status) = raw.get("status").and_then(|v| v.trim().parse::<i16>().ok()) {
+            statuses.push(status);
+        }
+        let mut index = 0;
+        while let Some(value) = raw.get(&format!("status-{index}")) {
+            if let Ok(status) = value.trim().parse::<i16>() {
+                statuses.push(status);
+            }
+            index += 1;
+        }
+        // 状态来自一对一状态表，带状态筛选时先合并状态再分页，保证 total 是过滤后的数量。
+        if !statuses.is_empty() || status_op.is_some() {
+            let targets = params
+                .apply_order_by::<TargetColumn, _>(query)
+                .order_by_desc(TargetColumn::UpdateMs)
+                .all(db.as_ref())
+                .await
+                .map_err(|e| robotech::svc::SvcError::Dao(DaoError::Db(e)))?;
+            let empty_only = matches!(status_op.as_deref(), Some("nl" | "ey"));
+            let non_empty_only = matches!(status_op.as_deref(), Some("nn" | "ny"));
+            let filtered = Self::attach_states(db.as_ref(), targets, None)
+                .await?
+                .into_iter()
+                .filter(|vo| {
+                    let status = vo.status.value();
+                    if empty_only {
+                        return status == ProbeStatus::Unknown.value();
+                    }
+                    if non_empty_only {
+                        return status != ProbeStatus::Unknown.value();
+                    }
+                    statuses.is_empty() || statuses.contains(&status)
+                })
+                .collect::<Vec<_>>();
+            let total = filtered.len() as u64;
+            let start = ((page.saturating_sub(1) * size) as usize).min(filtered.len());
+            let end = (start + size as usize).min(filtered.len());
+            return Ok(Ro::success("查询成功".to_string()).extra(Some(PageRx {
+                list: filtered[start..end].to_vec(),
+                total: U64(total),
+                page_num: U64(page),
+            })));
+        }
+
+        let paginator = params
+            .apply_order_by::<TargetColumn, _>(query)
             .order_by_desc(TargetColumn::UpdateMs)
             .paginate(db.as_ref(), size);
         let total = paginator

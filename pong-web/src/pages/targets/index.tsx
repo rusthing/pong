@@ -32,7 +32,8 @@ import {
   protocolLabel,
 } from '@/dic';
 import { flattenGroups } from '@/lib/group-tree';
-import { SpecTable } from '@/components/SpecTable';
+import { SpecTable, specColumnFilterParams, type SpecColumn } from '@/components/SpecTable';
+import type { ColumnFilterValues } from '@/components/crud/column-filter';
 import { StatusBadge } from '@/components/StatusTag';
 import { ProbeResultView } from '@/components/ProbeResultView';
 import { Badge, Button, ErrorBlock, Input, PageHeader, ResetFiltersButton, SearchInput, Select, Switch } from '@/components/ui/primitives';
@@ -55,16 +56,14 @@ function latestMetrics(raw?: string | null): Array<[string, string]> {
 export default function TargetsPage() {
   const toast = useToast();
   const auditConfirm = useAuditConfirm();
-  const page = usePaged<PongTargetListItemVo>(targetApi.pageByGroup, {}, 20);
+  const page = usePaged<PongTargetListItemVo>(targetApi.searchPageByGroup, {}, 20);
   const [groups, setGroups] = useState<PongGroupTreeVo[]>([]);
   const [groupsError, setGroupsError] = useState('');
   const [scanTickMs, setScanTickMs] = useState(60_000);
   const [treeCode, setTreeCode] = useState('');
   const [groupId, setGroupId] = useState('');
-  const [protocol, setProtocol] = useState('');
-  const [status, setStatus] = useState('');
-  const [enabled, setEnabled] = useState('');
   const [keyword, setKeyword] = useState('');
+  const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({});
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<PongTargetListItemVo | null>(null);
   const [createGroupId, setCreateGroupId] = useState('');
@@ -81,6 +80,81 @@ export default function TargetsPage() {
     [flatGroups],
   );
 
+  /** 列筛选一律走服务端检索参数：字段名用实体列 snake_case，聚合列不声明 `filter`。 */
+  const columns: SpecColumn<PongTargetListItemVo>[] = [
+    {
+      title: '目标', dataIndex: 'name', width: 210, fixed: 'left',
+      filter: { field: 'name', type: 'code', required: true },
+      render: (_, row) => (
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <span className="truncate text-[12.5px] font-medium text-ink" title={row.name}>{row.name}</span>
+            <Badge tone={SEVERITY_TONE[row.severity]}>{severityLabel(row.severity)}</Badge>
+          </div>
+          <div className="mt-0.5 truncate font-mono text-[10.5px] text-muted" title={row.code}>{row.code}</div>
+        </div>
+      ),
+    },
+    {
+      title: '分组', dataIndex: 'groupId', width: 110,
+      render: (value: Id | null) => value ? groupNames.get(String(value)) ?? value : '未分组',
+      filter: {
+        field: 'group_id', type: 'id', emptyOp: 'null',
+        loadOptions: async () => flatGroups.map(({ node }) => ({ value: String(node.id), label: node.name })),
+      },
+    },
+    {
+      title: '协议', dataIndex: 'protocol', width: 92,
+      render: (value: ProbeProtocol) => protocolLabel(value),
+      filter: { field: 'protocol', type: 'number', required: true, options: PROTOCOL_OPTIONS.map((item) => ({ value: String(item.value), label: item.label })) },
+    },
+    { title: '地址', dataIndex: 'address', width: 220, ellipsis: true, filter: { field: 'address', type: 'text' }, render: (value: string) => <span title={value} className="break-all">{value}</span> },
+    {
+      title: '状态', dataIndex: 'status', width: 104,
+      render: (value: ProbeStatus) => <StatusBadge status={value} />,
+      filter: { field: 'status', type: 'number', emptyOp: 'null', options: STATUS_OPTIONS.map((item) => ({ value: String(item.value), label: item.label })) },
+    },
+    {
+      title: '最新指标', dataIndex: 'lastMetricsJson', width: 190,
+      render: (value: string | null) => {
+        const items = latestMetrics(value);
+        return items.length ? <div className="space-y-0.5">{items.map(([key, metric]) => <div key={key} className="truncate font-mono text-[10.5px] text-ink-soft" title={`${key}=${metric}`}>{key}={metric}</div>)}</div> : <span className="text-muted">—</span>;
+      },
+    },
+    { title: '最近耗时', dataIndex: 'lastDurationMs', width: 92, render: (value: number | null) => formatDurationMs(value) },
+    { title: '最近执行', dataIndex: 'lastRunMs', width: 158, render: (value: Id | null) => formatMs(value) },
+    {
+      title: '错误', dataIndex: 'lastErrorMsg', width: 150,
+      render: (value: string | null, row) => value ? (
+        <button type="button" className="max-w-full truncate text-left text-[11.5px] text-danger hover:underline"
+          title={value} onClick={() => setResult({ title: `最近错误 · ${row.name}`, value: rowResult(row) })}>
+          {row.lastErrorKind ? `${row.lastErrorKind}: ` : ''}{value}
+        </button>
+      ) : <span className="text-muted">—</span>,
+    },
+    {
+      title: '静默至', dataIndex: 'silenceUntilMs', width: 158, filter: { field: 'silence_until_ms', type: 'number', emptyOp: 'null' },
+      render: (value: Id | null) => value && Number(value) > Date.now() ? <span className="text-warn">{formatMs(value)}</span> : '—',
+    },
+    {
+      title: '启用', dataIndex: 'enabled', width: 76, filter: { field: 'enabled', type: 'boolean', required: true },
+      render: (value: boolean, row) => <Switch size="sm" checked={value} disabled={busyId === row.id} label={value ? '已启用' : '已停用'}
+        onChange={(next) => void toggleEnabled(row, next)} />,
+    },
+    {
+      title: '操作', key: 'actions', width: 300, fixed: 'right', sortable: false,
+      render: (_, row) => (
+        <div className="flex flex-wrap items-center gap-1" onClick={(event) => event.stopPropagation()}>
+          <Button size="xs" variant="ghost" icon={<Pencil size={12} />} onClick={() => openEdit(row)} aria-label="编辑" title="编辑" />
+          <Button size="xs" variant="ghost" disabled={busyId === row.id} onClick={() => void testSaved(row)}>试跑</Button>
+          <Button size="xs" variant="ghost" icon={<Play size={12} />} disabled={busyId === row.id} onClick={() => void runSaved(row)}>执行</Button>
+          <Button size="xs" variant="ghost" icon={<BellOff size={12} />} onClick={() => openSilence(row)}>静默</Button>
+          <Button size="xs" variant="ghost" icon={<Trash2 size={12} />} className="text-danger hover:bg-danger-soft" onClick={() => remove(row)} aria-label={`删除 ${row.name}`} />
+        </div>
+      ),
+    },
+  ];
+
   const loadGroups = useCallback(async () => {
     setGroupsError('');
     try {
@@ -95,18 +169,17 @@ export default function TargetsPage() {
     targetApi.scanConfig().then((config) => setScanTickMs(Number(config.scanTickMs) || 60_000)).catch(() => undefined);
   }, [loadGroups]);
 
-  const query = useCallback((overrides: QueryParams = {}) => ({
-    treeCode: treeCode || undefined,
-    protocol: protocol === '' ? undefined : Number(protocol),
-    status: status === '' ? undefined : Number(status),
-    enabled: enabled === '' ? undefined : enabled === 'true',
-    keyword: keyword.trim() || undefined,
+  const query = useCallback((overrides: QueryParams = {}): QueryParams => ({
+    // 分组子树是业务参数（要展开成 group_id 集合），其余一律列筛选 + `_keyword`。
+    tree_code: treeCode || undefined,
+    ...specColumnFilterParams(columns, columnFilters),
+    _keyword: keyword.trim() || undefined,
     ...overrides,
-  }), [treeCode, protocol, status, enabled, keyword]);
+  }), [treeCode, keyword, columnFilters, columns]);
 
   const applyFilters = (overrides: QueryParams = {}) => page.search(query(overrides));
   const resetFilters = () => {
-    setTreeCode(''); setGroupId(''); setProtocol(''); setStatus(''); setEnabled(''); setKeyword('');
+    setTreeCode(''); setGroupId(''); setKeyword(''); setColumnFilters({});
     page.search({});
   };
 
@@ -264,24 +337,12 @@ export default function TargetsPage() {
               <option value="__ungrouped">未分组</option>
               {flatGroups.map(({ node, depth }) => <option key={node.id} value={node.id}>{`${'\u00a0\u00a0'.repeat(depth)}${node.name}`}</option>)}
             </Select>
-            <Select className="w-[126px]" value={protocol} onChange={(event) => { setProtocol(event.target.value); applyFilters({ protocol: event.target.value === '' ? undefined : Number(event.target.value) }); }}>
-              <option value="">全部协议</option>
-              {PROTOCOL_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-            </Select>
-            <Select className="w-[126px]" value={status} onChange={(event) => { setStatus(event.target.value); applyFilters({ status: event.target.value === '' ? undefined : Number(event.target.value) }); }}>
-              <option value="">全部状态</option>
-              {STATUS_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-            </Select>
-            <Select className="w-[116px]" value={enabled} onChange={(event) => { setEnabled(event.target.value); applyFilters({ enabled: event.target.value === '' ? undefined : event.target.value === 'true' }); }}>
-              <option value="">全部启停</option>
-              <option value="true">已启用</option>
-              <option value="false">已停用</option>
-            </Select>
+            {/* 协议 / 状态 / 启停已收口到表头列筛选，筛选行只留分组树与关键字。 */}
             <SearchInput
               value={keyword}
               onChange={setKeyword}
               onEnter={() => applyFilters()}
-              onEscape={() => { setKeyword(''); applyFilters({ keyword: undefined }); }}
+              onEscape={() => { setKeyword(''); applyFilters({ _keyword: undefined }); }}
               placeholder="编码 / 名称 / 地址，回车查询"
               className="w-[240px]"
               ariaLabel="搜索拨测目标"
@@ -294,6 +355,8 @@ export default function TargetsPage() {
           {!page.error && (
             <SpecTable<PongTargetListItemVo>
               pageKey="pong-targets"
+              columnFilters={columnFilters}
+              onColumnFiltersChange={(next) => { setColumnFilters(next); page.search(query(specColumnFilterParams(columns, next))); }}
               rowKey="id"
               loading={page.loading}
               dataSource={page.data.list}
@@ -333,63 +396,7 @@ export default function TargetsPage() {
                   </div>
                 ),
               }}
-              columns={[
-                {
-                  title: '目标', dataIndex: 'name', width: 210, fixed: 'left',
-                  render: (_, row) => (
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5">
-                        <span className="truncate text-[12.5px] font-medium text-ink" title={row.name}>{row.name}</span>
-                        <Badge tone={SEVERITY_TONE[row.severity]}>{severityLabel(row.severity)}</Badge>
-                      </div>
-                      <div className="mt-0.5 truncate font-mono text-[10.5px] text-muted" title={row.code}>{row.code}</div>
-                    </div>
-                  ),
-                },
-                { title: '分组', dataIndex: 'groupId', width: 110, render: (value: Id | null) => value ? groupNames.get(String(value)) ?? value : '未分组' },
-                { title: '协议', dataIndex: 'protocol', width: 92, render: (value: ProbeProtocol) => protocolLabel(value) },
-                { title: '地址', dataIndex: 'address', width: 220, ellipsis: true, render: (value: string) => <span title={value} className="break-all">{value}</span> },
-                { title: '状态', dataIndex: 'status', width: 104, render: (value: ProbeStatus) => <StatusBadge status={value} /> },
-                {
-                  title: '最新指标', dataIndex: 'lastMetricsJson', width: 190,
-                  render: (value: string | null) => {
-                    const items = latestMetrics(value);
-                    return items.length ? <div className="space-y-0.5">{items.map(([key, metric]) => <div key={key} className="truncate font-mono text-[10.5px] text-ink-soft" title={`${key}=${metric}`}>{key}={metric}</div>)}</div> : <span className="text-muted">—</span>;
-                  },
-                },
-                { title: '最近耗时', dataIndex: 'lastDurationMs', width: 92, render: (value: number | null) => formatDurationMs(value) },
-                { title: '最近执行', dataIndex: 'lastRunMs', width: 158, render: (value: Id | null) => formatMs(value) },
-                {
-                  title: '错误', dataIndex: 'lastErrorMsg', width: 150,
-                  render: (value: string | null, row) => value ? (
-                    <button type="button" className="max-w-full truncate text-left text-[11.5px] text-danger hover:underline"
-                      title={value} onClick={() => setResult({ title: `最近错误 · ${row.name}`, value: rowResult(row) })}>
-                      {row.lastErrorKind ? `${row.lastErrorKind}: ` : ''}{value}
-                    </button>
-                  ) : <span className="text-muted">—</span>,
-                },
-                {
-                  title: '静默至', dataIndex: 'silenceUntilMs', width: 158,
-                  render: (value: Id | null) => value && Number(value) > Date.now() ? <span className="text-warn">{formatMs(value)}</span> : '—',
-                },
-                {
-                  title: '启用', dataIndex: 'enabled', width: 76,
-                  render: (value: boolean, row) => <Switch size="sm" checked={value} disabled={busyId === row.id} label={value ? '已启用' : '已停用'}
-                    onChange={(next) => void toggleEnabled(row, next)} />,
-                },
-                {
-                  title: '操作', key: 'actions', width: 300, fixed: 'right', sortable: false,
-                  render: (_, row) => (
-                    <div className="flex flex-wrap items-center gap-1" onClick={(event) => event.stopPropagation()}>
-                      <Button size="xs" variant="ghost" icon={<Pencil size={12} />} onClick={() => openEdit(row)} aria-label="编辑" title="编辑" />
-                      <Button size="xs" variant="ghost" disabled={busyId === row.id} onClick={() => void testSaved(row)}>试跑</Button>
-                      <Button size="xs" variant="ghost" icon={<Play size={12} />} disabled={busyId === row.id} onClick={() => void runSaved(row)}>执行</Button>
-                      <Button size="xs" variant="ghost" icon={<BellOff size={12} />} onClick={() => openSilence(row)}>静默</Button>
-                      <Button size="xs" variant="ghost" icon={<Trash2 size={12} />} className="text-danger hover:bg-danger-soft" onClick={() => remove(row)} aria-label={`删除 ${row.name}`} />
-                    </div>
-                  ),
-                },
-              ]}
+              columns={columns}
             />
           )}
         </section>

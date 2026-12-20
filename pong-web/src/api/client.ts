@@ -6,10 +6,12 @@
  * `/adm/*`。业务 u64 始终按字符串保留，只有分页计数转 number。
  */
 import { API_BASE, request } from '@/lib/http';
+import type { PageQuery } from '@/lib/api-types';
 import type { PageRx, PageRxWire } from './types';
 
 export { ApiError, toQueryString } from '@/lib/http';
-export type QueryParams = Record<string, string | number | boolean | null | undefined>;
+/** 一律用框架分页/检索口径：`_page`/`_size`/`_orderBy`/`_keyword` + 列筛选参数（值可为数组）。 */
+export type QueryParams = PageQuery;
 
 /** msg-svr 的网关前缀：dev 留空走 vite 代理，生产为 `/msg-rs-svr`。 */
 export const MSG_API_BASE = (import.meta.env.VITE_MSG_API_BASE ?? '').replace(/\/+$/, '');

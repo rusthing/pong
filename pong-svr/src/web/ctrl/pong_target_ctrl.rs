@@ -91,6 +91,17 @@ pub async fn page_by_group(
     Ok(Json(PongProbeExecSvc::page_by_group(dto).await?))
 }
 
+/// 按分组树 + 通用检索参数分页。
+#[utoipa::path(get, path = "/pong/target/search/page-by-group", responses((status = OK, body = Ro<PageRx<PongTargetListItemVo>>)))]
+#[debug_handler]
+#[log_call]
+pub async fn search_page_by_group(
+    Query(query): Query<HashMap<String, String>>,
+) -> Result<Json<Ro<PageRx<PongTargetListItemVo>>>, CtrlError> {
+    let params = robotech::dao::SearchParams::from_query(&query);
+    Ok(Json(PongProbeExecSvc::search_page_by_group(params).await?))
+}
+
 /// 总览。
 #[utoipa::path(get, path = "/pong/target/overview", responses((status = OK, body = Ro<PongOverviewVo>)))]
 #[debug_handler]
