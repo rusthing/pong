@@ -1,33 +1,91 @@
 /**
- * alarm 旧页面调用形状到 kit 原语的薄适配层。
- * 仅承接既有领域页面的 props；不引入第二套组件库。新代码直接使用 primitives/overlay。
+ * 旧页面 antd 调用形状 → kit 原语的**平台唯一**适配层（frontend-kit 受管文件）。
+ *
+ * 口径：
+ * - 只承接历史页面的 props，实现全部落到 primitives/overlay，不引入第二套组件库；
+ * - 新代码不要再用这里的组件，直接用 `@/components/ui/primitives|overlay|tabs|accordion`；
+ * - 布局挂钩类名统一为 `legacy-card` / `legacy-card-body` / `legacy-col` / `legacy-mono`，
+ *   端内 CSS 只允许挂这些类，不允许再出现以端名命名的挂钩类。
  */
 import {
-  Children, cloneElement, useEffect, useId, useMemo, useRef, useState,
+  Children, cloneElement, createContext, useContext, useEffect, useId, useMemo, useRef, useState,
   useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import dayjs, { type Dayjs } from "dayjs";
+import dayjs, { type Dayjs } from "@/lib/dayjs";
 import {
-  Badge, Button as KitButton, Checkbox as KitCheckbox, EmptyState, Hint, Input as KitInput,
-  Select as KitSelect, Spinner, Switch as KitSwitch, Textarea,
+  Badge as KitBadge, Button as KitButton, Checkbox as KitCheckbox, EmptyState, Hint, Input as KitInput,
+  Select as KitSelect, Spinner, Switch as KitSwitch, Textarea, type Tone,
 } from "./primitives";
 import { Drawer as KitDrawer, Modal as KitModal, overlayPortalTarget, useConfirm, useToast } from "./overlay";
 import { AuditPasswordField, verifyAuditPassword } from "./audit-password";
 import { DateRangePicker } from "./date-range-picker";
 import { TreeExpandControls } from "./tree-expand-controls";
 import { copyText, cn } from "@/lib/utils";
-import { Form } from "../form";
+import { Form } from "./form";
 import type { ColumnsType } from "../table-types";
 
 export { Form };
-export type { FormRule } from "../form";
-export { Button } from "../Button";
+export type { FormRule } from "./form";
+
+/**
+ * antd 形状的 Button：`type` 既可能是 html type（submit/reset/button），
+ * 也可能是旧样式类型（primary/link/text/dashed/default）。最终一律落到 kit Button。
+ */
+export function Button({
+  type,
+  danger,
+  size,
+  icon,
+  loading,
+  children,
+  variant,
+  block,
+  ghost: _ghost,
+  className,
+  ...props
+}: Omit<React.ComponentProps<typeof KitButton>, "size" | "type"> & {
+  type?: "primary" | "default" | "link" | "text" | "dashed" | "reset" | "submit" | "button";
+  danger?: boolean;
+  size?: "small" | "middle" | "large" | "xs" | "sm" | "md";
+  icon?: ReactNode;
+  block?: boolean;
+  ghost?: boolean;
+}) {
+  const resolvedVariant = variant
+    ?? (danger ? "danger" : type === "primary" ? "primary" : type === "link" || type === "text" ? "ghost" : "secondary");
+  const htmlType = type === "submit" || type === "reset" || type === "button" ? type : "button";
+  return <KitButton
+    {...props}
+    type={htmlType}
+    variant={resolvedVariant}
+    className={block ? "w-full" : className}
+    size={size === "small" || size === "xs" ? "xs" : size === "large" || size === "md" ? "md" : "sm"}
+    icon={icon}
+    loading={loading}
+  >{children}</KitButton>;
+}
+/**
+ * 兼容 Badge：antd 的 `status`/`text` 写法与 kit 的 `tone` 并存。
+ * tone 未给时按 status 映射（success/warning/error/default/processing）。
+ */
+export function Badge({ status, text, tone, color, children, dot, ...rest }: {
+  status?: "success" | "processing" | "default" | "error" | "warning";
+  text?: ReactNode; tone?: Tone; color?: string; children?: ReactNode; dot?: boolean;
+  [key: string]: unknown;
+}) {
+  const mapped: Tone = tone ?? (status === "success" ? "success" : status === "error" ? "danger"
+    : status === "warning" ? "warn" : status === "processing" ? "info" : "neutral");
+  void rest;
+  return <KitBadge tone={mapped} color={color} dot={dot ?? Boolean(status)}>
+    {text ?? children}
+  </KitBadge>;
+}
 
 /** 高危删除统一走审核口令；普通确认仍由 kit ConfirmProvider 呈现。 */
 export function useAuditConfirm() {
   const { modal } = App.useApp();
-  return (options: Omit<ConfirmOptions, "audit">) =>
+  return (options: ConfirmOptions) =>
     new Promise<void>((resolve) => {
       modal.confirm({
         ...options,
@@ -43,12 +101,26 @@ export function useAuditConfirm() {
 }
 
 type MessageContent = string | { content?: ReactNode; message?: ReactNode };
+/** antd `modal.info/success/error/warning` 统一落到 toast：提示型弹窗无决策语义，不值得占一屏。 */
+function makeNotice(toast: { success: (t: string) => void; error: (t: string) => void; info: (t: string) => void }) {
+  return (options: ConfirmOptions, tone: "info" | "success" | "danger" | "warn") => {
+    const text = textOf(options.content ?? options.title);
+    if (tone === "danger") toast.error(text);
+    else if (tone === "success") toast.success(text);
+    else toast.info(text);
+    return { destroy: () => undefined };
+  };
+}
 type ConfirmOptions = {
   title: ReactNode; content?: ReactNode; okText?: string; cancelText?: string;
-  okButtonProps?: { danger?: boolean; disabled?: boolean };
+  okButtonProps?: Record<string, unknown>; cancelButtonProps?: Record<string, unknown>;
   /** 删除/移除等高危操作：弹窗内验证审核口令后才执行 onOk。 */
   audit?: boolean;
   onOk?: () => void | Promise<void>; onCancel?: () => void;
+  /** 以下 antd 遗留属性统一接受但不做行为承诺。 */
+  width?: number | string; style?: CSSProperties; className?: string; centered?: boolean;
+  icon?: ReactNode; zIndex?: number; getContainer?: unknown; maskClosable?: boolean;
+  [key: string]: unknown;
 };
 
 type AuditState = { options: ConfirmOptions; password: string; error?: string; busy: boolean };
@@ -134,6 +206,11 @@ export const App = {
           })();
           return { destroy: () => undefined };
         },
+        /** antd `modal.error` 等：只做信息提示，不带 onOk 回调语义。 */
+        info: (options: ConfirmOptions) => makeNotice(toast)(options, "info"),
+        success: (options: ConfirmOptions) => makeNotice(toast)(options, "success"),
+        error: (options: ConfirmOptions) => makeNotice(toast)(options, "danger"),
+        warning: (options: ConfirmOptions) => makeNotice(toast)(options, "warn"),
       },
     };
   },
@@ -153,6 +230,8 @@ export function Input({
   value?: string | number | readonly string[]; onChange?: React.ChangeEventHandler<HTMLInputElement>;
   allowClear?: boolean; prefix?: ReactNode; suffix?: ReactNode; onClear?: () => void; onPressEnter?: () => void;
   showCount?: boolean; size?: string | number; addonAfter?: ReactNode;
+  /** 遗留页面把 data-* 校验钩子挂在控件上，统一放行。 */
+  [key: string]: unknown;
 }) {
   return (
     <span className={cn("relative block", className)}>
@@ -180,7 +259,7 @@ export function Input({
 }
 Input.TextArea = function TextArea({
   autoSize: _autoSize, showCount, maxLength, rows, className, value, ...props
-}: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { autoSize?: unknown; showCount?: boolean }) {
+}: React.TextareaHTMLAttributes<HTMLTextAreaElement> & { autoSize?: unknown; showCount?: boolean; status?: string; [key: string]: unknown }) {
   return (
     <span className="block">
       <Textarea {...props} rows={rows} maxLength={maxLength} value={value ?? ""} className={className} />
@@ -190,8 +269,10 @@ Input.TextArea = function TextArea({
     </span>
   );
 };
-Input.Password = function Password(props: React.InputHTMLAttributes<HTMLInputElement>) {
-  return <KitInput {...props} type="password" />;
+Input.Password = function Password(props: Omit<React.InputHTMLAttributes<HTMLInputElement>, "size"> & {
+  size?: string | number; [key: string]: unknown;
+}) {
+  return <KitInput {...(props as Record<string, unknown>)} type="password" />;
 };
 
 export function InputNumber({
@@ -200,11 +281,12 @@ export function InputNumber({
 }: {
   value?: number | null; onChange?: (value: number | null) => void; min?: number; max?: number;
   precision?: number; style?: CSSProperties; className?: string; placeholder?: string; disabled?: boolean;
-  step?: number; addonAfter?: ReactNode; suffix?: ReactNode;
+  step?: number; addonAfter?: ReactNode; suffix?: ReactNode; size?: string | number; status?: string;
+  [key: string]: unknown;
 }) {
   return (
     <KitInput
-      {...props}
+      {...(props as Record<string, unknown>)}
       type="number" inputMode="numeric" step={step ?? 1} min={min} max={max}
       value={value ?? ""} placeholder={placeholder} disabled={disabled} style={style} className={className}
       onChange={(event) => onChange?.(event.target.value === "" ? null : Number(event.target.value))}
@@ -214,8 +296,9 @@ export function InputNumber({
 
 Input.Search = function SearchInput({
   onSearch, allowClear: _allowClear, value, onChange, prefix, ...props
-}: React.InputHTMLAttributes<HTMLInputElement> & {
-  onSearch?: (value: string) => void; allowClear?: boolean; prefix?: ReactNode;
+}: Omit<React.InputHTMLAttributes<HTMLInputElement>, "prefix" | "size"> & {
+  onSearch?: (value: string) => void; allowClear?: boolean; prefix?: ReactNode; onClear?: () => void;
+  size?: string | number; [key: string]: unknown;
 }) {
   return <Input {...props} value={value} onChange={onChange} prefix={prefix}
     onKeyDown={(event) => {
@@ -224,27 +307,30 @@ Input.Search = function SearchInput({
     }} />;
 };
 
-Input.Password = function Password(props: React.InputHTMLAttributes<HTMLInputElement>) {
-  return <KitInput {...props} type="password" />;
-};
-
-type SelectOption = { value?: string | number | boolean; label: ReactNode; disabled?: boolean; options?: SelectOption[]; [key: string]: unknown };
+/**
+ * 下拉选项的**结构下限**：只声明渲染必需字段。
+ * 不要加索引签名——页面自己的 `interface XxxOption` 没有索引签名，加了反而赋值不进去。
+ */
+type SelectOption = { value?: string | number | boolean; label: ReactNode; disabled?: boolean; options?: ReadonlyArray<SelectOption> };
 export type SelectProps = {
   showSearch?: boolean; optionFilterProp?: string;
   filterOption?: (input: string, option?: any) => boolean;
-  optionRender?: (option: { data: SelectOption }) => ReactNode;
+  optionRender?: (option: any) => ReactNode;
 };
-export function Select({
+export function Select<T = unknown>({
   options = [], value, onChange, allowClear, mode, className, style,
   disabled, loading: _loading, showSearch: _showSearch, optionFilterProp: _optionFilterProp,
   popupMatchSelectWidth: _popupMatchSelectWidth, filterOption: _filterOption, placeholder,
-  tokenSeparators: _tokenSeparators, maxTagCount: _maxTagCount, notFoundContent: _notFoundContent, ...props
+  tokenSeparators: _tokenSeparators, maxTagCount: _maxTagCount, notFoundContent: _notFoundContent,
+  optionRender: _optionRender, labelRender: _labelRender, ...props
 }: Omit<React.SelectHTMLAttributes<HTMLSelectElement>, "onChange" | "value" | "size" | "placeholder"> & {
-  options?: SelectOption[]; value?: string | number | boolean | string[]; size?: string; placeholder?: string;
+  options?: ReadonlyArray<SelectOption>; value?: T | string | number | boolean | string[]; size?: string; placeholder?: string;
   onChange?: (value: any, option?: any) => void; allowClear?: boolean; mode?: "multiple" | "tags" | string;
   loading?: boolean; showSearch?: boolean; optionFilterProp?: string; popupMatchSelectWidth?: boolean;
-  filterOption?: (input: string, option?: any) => boolean; tokenSeparators?: string[]; maxTagCount?: unknown;
-  notFoundContent?: ReactNode;
+  filterOption?: boolean | ((input: string, option?: any) => boolean); tokenSeparators?: string[]; maxTagCount?: unknown;
+  notFoundContent?: ReactNode; optionRender?: (option: any) => ReactNode; labelRender?: (option: any) => ReactNode;
+  children?: ReactNode;
+  [key: string]: unknown;
 }) {
   const multiple = mode === "multiple" || mode === "tags";
   const selected = Array.isArray(value) ? value.map(String) : [];
@@ -329,6 +415,8 @@ export function Checkbox({
   onChange?: (event: { target: { checked: boolean } }) => void;
   children?: ReactNode;
   disabled?: boolean;
+  style?: CSSProperties;
+  [key: string]: unknown;
 }) {
   return <KitCheckbox checked={Boolean(checked)} indeterminate={indeterminate} disabled={disabled}
     onChange={(next) => onChange?.({ target: { checked: next } })} label={children} />;
@@ -339,6 +427,7 @@ export const Switch = Object.assign(function Switch({
 }: {
   checked?: boolean; value?: boolean; onChange?: (checked: boolean) => void;
   checkedChildren?: ReactNode; unCheckedChildren?: ReactNode; disabled?: boolean; loading?: boolean; size?: string;
+  [key: string]: unknown;
 }) {
   return <KitSwitch checked={Boolean(checked ?? value)} onChange={(next) => onChange?.(next)} disabled={disabled}
     onText={typeof checkedChildren === "string" ? checkedChildren : undefined}
@@ -352,10 +441,11 @@ export function DatePicker({
   disabled, value, onChange, placeholder, style, showTime: _showTime,
   disabledDate: _disabledDate, disabledTime: _disabledTime,
 }: {
-  value?: Dayjs | null; onChange?: (value: Dayjs | null) => void; showTime?: boolean;
+  value?: Dayjs | null; onChange?: (value: Dayjs | null) => void; showTime?: boolean | { format?: string };
   format?: string; style?: CSSProperties; placeholder?: string; disabled?: boolean;
   disabledDate?: (current: Dayjs) => boolean;
   disabledTime?: (current: Dayjs) => unknown;
+  [key: string]: unknown;
 }) {
   return <KitInput type="datetime-local" step={1} value={toInputValue(value)} disabled={disabled} style={style}
     aria-label={placeholder ?? "选择时间"} onChange={(event) => onChange?.(event.target.value ? dayjs(event.target.value) : null)} />;
@@ -363,10 +453,12 @@ export function DatePicker({
 DatePicker.RangePicker = function RangePicker({
   value, onChange, disabled, style, placeholder: _placeholder, allowEmpty: _allowEmpty, presets, showTime: _showTime, allowClear: _allowClear,
 }: {
-  value?: [Dayjs | null, Dayjs | null] | null;
+  value?: [Dayjs | null | undefined, Dayjs | null | undefined] | null;
   onChange?: (value: [Dayjs | null, Dayjs | null] | null) => void;
   disabled?: boolean | [boolean, boolean]; style?: CSSProperties; placeholder?: [string, string];
-  allowEmpty?: [boolean, boolean]; allowClear?: boolean; presets?: Array<{ label: string; value: [Dayjs, Dayjs] }>; showTime?: boolean;
+  allowEmpty?: [boolean, boolean]; allowClear?: boolean; presets?: Array<{ label: string; value: [Dayjs, Dayjs] }>;
+  showTime?: boolean | { format?: string };
+  [key: string]: unknown;
 }) {
   // 统一走共享的时间范围组件：收起态一个按钮，展开后左列快捷区间（业务预设在上面）、
   // 右侧手填起止；不再并排两个 datetime-local 输入框。
@@ -390,6 +482,7 @@ DatePicker.RangePicker = function RangePicker({
 
 export function Tag({ color: _color, children, className, onClick, title, bordered: _bordered, style: _style }: {
   color?: string; children: ReactNode; className?: string; onClick?: () => void; title?: string; bordered?: boolean; style?: CSSProperties;
+  [key: string]: unknown;
 }) {
   const tone = _color === "success" || _color === "green" ? "success"
     : _color === "warning" || _color === "orange" || _color === "gold" ? "warn"
@@ -416,19 +509,19 @@ export const Typography = {
     return <h3 className={cn("font-semibold text-ink", size, className)} style={style} {...props}>{children}</h3>;
   },
   Text: function Text({ type, strong, code, copyable, className, style, children, ...props }: {
-    type?: "secondary" | "danger" | "warning"; strong?: boolean; code?: boolean;
+    type?: "secondary" | "danger" | "warning" | "success"; strong?: boolean; code?: boolean;
     copyable?: boolean | { text?: string }; className?: string; style?: CSSProperties; children: ReactNode;
     ellipsis?: unknown; [key: string]: unknown;
   }) {
     const tone = type === "danger" ? "text-danger" : type === "warning" ? "text-warn" : type === "secondary" ? "text-muted" : "text-ink";
-    return <span className={cn(tone, strong && "font-medium", code && "alarm-mono rounded bg-sunken px-1", className)} style={style} {...props}>
+    return <span className={cn(tone, strong && "font-medium", code && "legacy-mono rounded bg-sunken px-1", className)} style={style} {...props}>
       {children}
       {copyable ? <button type="button" aria-label="复制" className="ml-1 text-muted hover:text-ink"
         onClick={() => void copyText(typeof copyable === "object" && copyable.text ? copyable.text : String(children))}>复制</button> : null}
     </span>;
   },
-  Paragraph: function Paragraph({ className, style, children, type, ...props }: React.HTMLAttributes<HTMLParagraphElement> & { type?: "secondary" | "danger" | "warning" }) {
-    return <p className={cn("my-1 text-[12.5px] leading-6", type === "secondary" ? "text-muted" : type === "danger" ? "text-danger" : "text-ink-soft", className)} style={style} {...props}>{children}</p>;
+  Paragraph: function Paragraph({ className, style, children, type, strong, ...props }: React.HTMLAttributes<HTMLParagraphElement> & { type?: "secondary" | "danger" | "warning" | "success"; strong?: boolean; [key: string]: unknown }) {
+    return <p className={cn("my-1 text-[12.5px] leading-6", strong && "font-semibold", type === "secondary" ? "text-muted" : type === "danger" ? "text-danger" : "text-ink-soft", className)} style={style} {...props}>{children}</p>;
   },
   Link: function Link({ children, onClick, className, style, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) {
     return <a role="button" tabIndex={0} onClick={onClick} onKeyDown={(event) => { if (event.key === "Enter") onClick?.(event as unknown as React.MouseEvent<HTMLAnchorElement>); }}
@@ -436,38 +529,42 @@ export const Typography = {
   },
 };
 
-export function Space({ direction = "horizontal", size = 8, wrap, align, className, style, children }: {
-  direction?: "horizontal" | "vertical"; size?: number | number[]; wrap?: boolean; align?: string;
+/** `orientation` 是 ieh 旧页面的写法，与 `direction` 同义；两者都传时以 `direction` 为准。 */
+export function SpaceBase({ direction, orientation, size = 8, wrap, align, className, style, children }: {
+  direction?: "horizontal" | "vertical"; orientation?: "horizontal" | "vertical";
+  size?: number | number[]; wrap?: boolean; align?: string;
   className?: string; style?: CSSProperties; children: ReactNode;
 }) {
   const gapX = Array.isArray(size) ? size[0] ?? 8 : size;
   const gapY = Array.isArray(size) ? size[1] ?? gapX : gapX;
-  return <div className={cn("flex min-w-0", direction === "vertical" ? "flex-col" : "flex-row", wrap && "flex-wrap", className)}
+  const vertical = (direction ?? orientation) === "vertical";
+  return <div className={cn("flex min-w-0", vertical ? "flex-col" : "flex-row", wrap && "flex-wrap", className)}
     style={{ columnGap: gapX, rowGap: gapY, alignItems: align === "start" ? "flex-start" : align === "center" ? "center" : undefined, ...style }}>{children}</div>;
 }
-Space.Compact = function Compact({ className, style, children }: { className?: string; style?: CSSProperties; children: ReactNode }) {
+SpaceBase.Compact = function Compact({ className, style, children }: { className?: string; style?: CSSProperties; children: ReactNode }) {
   return <div className={cn("flex min-w-0 items-center [&>*]:min-w-0 [&>*]:flex-1", className)} style={style}>{children}</div>;
 };
+export const Space = SpaceBase;
 
 export function Row({ gutter = 0, children, className, align, ...props }: React.HTMLAttributes<HTMLDivElement> & { gutter?: number | [number, number]; align?: string }) {
   const colGap = Array.isArray(gutter) ? gutter[0] : gutter;
   const rowGap = Array.isArray(gutter) ? gutter[1] : gutter;
   return <div {...props} className={cn("grid grid-cols-24", className)} style={{ columnGap: colGap, rowGap, alignItems: align === "middle" ? "center" : undefined, ...props.style }}>{children}</div>;
 }
-export function Col({ span = 24, xs: _xs, sm: _sm, md: _md, xl: _xl, children, className, style, ...props }: React.HTMLAttributes<HTMLDivElement> & { span?: number; xs?: number; sm?: number; md?: number; xl?: number }) {
-  return <div {...props} className={cn("alarm-col min-w-0", className)} style={{ "--alarm-span": span, ...style } as CSSProperties}>{children}</div>;
+export function Col({ span = 24, xs: _xs, sm: _sm, md: _md, lg: _lg, xl: _xl, xxl: _xxl, children, className, style, ...props }: React.HTMLAttributes<HTMLDivElement> & { span?: number; xs?: number; sm?: number; md?: number; lg?: number; xl?: number; xxl?: number; [key: string]: unknown }) {
+  return <div {...props} className={cn("legacy-col min-w-0", className)} style={{ "--legacy-span": span, ...style } as CSSProperties}>{children}</div>;
 }
 
 export function Card({ title, extra, children, className, style, styles, loading, variant: _variant, size: _size }: {
   title?: ReactNode; extra?: ReactNode; children: ReactNode; className?: string; style?: CSSProperties;
-  styles?: { body?: CSSProperties }; variant?: string; loading?: boolean; size?: string;
+  styles?: { body?: CSSProperties }; variant?: string; loading?: boolean; size?: string; [key: string]: unknown;
 }) {
   return (
-    <section className={cn("alarm-card flex min-h-0 flex-col rounded-[14px] border border-line bg-surface shadow-panel", className)} style={style}>
+    <section className={cn("legacy-card flex min-h-0 flex-col rounded-[14px] border border-line bg-surface shadow-panel", className)} style={style}>
       {(title || extra) && <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3">
         <div className="min-w-0 text-[13.5px] font-semibold text-ink">{title}</div>{extra && <div className="flex min-w-0 flex-wrap items-center gap-2">{extra}</div>}
       </header>}
-      <div className="pong-card-body alarm-card-body min-h-0 flex-1 p-4" style={styles?.body}>{loading ? <Spinner /> : children}</div>
+      <div className="legacy-card-body min-h-0 flex-1 p-4" style={styles?.body}>{loading ? <Spinner /> : children}</div>
     </section>
   );
 }
@@ -475,7 +572,7 @@ export function Card({ title, extra, children, className, style, styles, loading
 export function Alert({ type = "info", message, description, action, title, showIcon: _showIcon, style, className, closable: _closable, onClose: _onClose }: {
   type?: "info" | "success" | "warning" | "error"; message?: ReactNode; title?: ReactNode;
   description?: ReactNode; action?: ReactNode; showIcon?: boolean; style?: CSSProperties; className?: string;
-  closable?: boolean; onClose?: () => void;
+  closable?: boolean; onClose?: () => void; icon?: ReactNode; [key: string]: unknown;
 }) {
   return <div style={style}><Hint tone={type === "error" ? "danger" : type === "warning" ? "warn" : "neutral"} className={className}>
     <div className="flex items-start justify-between gap-3"><div className="min-w-0"><div className="font-medium">{message ?? title}</div>
@@ -483,7 +580,7 @@ export function Alert({ type = "info", message, description, action, title, show
   </Hint></div>;
 }
 
-export function Empty({ description, children }: { image?: unknown; description?: ReactNode; children?: ReactNode }) {
+export function Empty({ description, children }: { image?: unknown; description?: ReactNode; children?: ReactNode; style?: CSSProperties; [key: string]: unknown }) {
   return <EmptyState title={textOf(description ?? "暂无数据")} action={children} />;
 }
 Empty.PRESENTED_IMAGE_SIMPLE = "simple";
@@ -492,7 +589,7 @@ export function Descriptions({ children, items, column = 1, bordered: _bordered,
   children?: ReactNode;
   items?: Array<{ key?: string; label: ReactNode; children: ReactNode; span?: number }>;
   column?: number; bordered?: boolean; size?: string; className?: string;
-  labelStyle?: CSSProperties; contentStyle?: CSSProperties;
+  labelStyle?: CSSProperties; contentStyle?: CSSProperties; [key: string]: unknown;
 }) {
   return <dl className={cn("grid gap-x-4 rounded-lg border border-line p-2", className)}
     style={{ gridTemplateColumns: `repeat(${Math.max(1, column)}, minmax(0, 1fr))` }}>
@@ -510,7 +607,7 @@ Descriptions.Item = function DescriptionItem({ label, children, className, span 
 
 export function Tabs({ items, activeKey, onChange, size: _size }: {
   items: Array<{ key: string; label: ReactNode; children?: ReactNode; forceRender?: boolean }>;
-  activeKey?: string; onChange?: (key: string) => void; size?: string;
+  activeKey?: string; onChange?: (key: any) => void; size?: string; [key: string]: unknown;
 }) {
   const [internal, setInternal] = useState(activeKey ?? items[0]?.key);
   const active = activeKey ?? internal;
@@ -526,6 +623,7 @@ export function Tabs({ items, activeKey, onChange, size: _size }: {
 
 export function Collapse({ items, ghost: _ghost, size: _size, style }: {
   items: Array<{ key: string; label: ReactNode; children: ReactNode }>; ghost?: boolean; size?: string; style?: CSSProperties;
+  [key: string]: unknown;
 }) {
   return <div className="rounded-lg border border-line" style={style}>{items.map((item) => (
     <details key={item.key} className="border-b border-line last:border-0"><summary className="cursor-pointer px-3 py-2 text-[12.5px] font-medium text-ink-soft">{item.label}</summary>
@@ -550,7 +648,7 @@ export const Modal = function Modal({
   children: ReactNode; maskClosable?: boolean; closable?: boolean; destroyOnHidden?: boolean;
   footer?: ReactNode;
   afterClose?: () => void; afterOpenChange?: (open: boolean) => void; className?: string;
-  okButtonProps?: { danger?: boolean; disabled?: boolean }; cancelButtonProps?: { disabled?: boolean };
+  okButtonProps?: Record<string, unknown>; cancelButtonProps?: Record<string, unknown>;
   styles?: Record<string, CSSProperties>; style?: CSSProperties; centered?: boolean; [key: string]: unknown;
 }) {
   useEffect(() => { afterOpenChange?.(open); if (!open) props.afterClose?.(); /* 仅在开合时通知 */ // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -559,7 +657,7 @@ export const Modal = function Modal({
   return <KitModal open={open} title={title} onClose={() => onCancel?.()} dismissable={maskClosable && !confirmLoading}
     width={typeof width === "string" ? width : `w-[94vw] ${wide}`}
     footer={footer === undefined ? <><KitButton size="sm" onClick={() => onCancel?.()} disabled={confirmLoading}>{cancelText}</KitButton>
-      <KitButton size="sm" variant={okButtonProps?.danger ? "danger" : "primary"} loading={confirmLoading} disabled={okButtonProps?.disabled} onClick={() => void onOk?.()}>{okText}</KitButton></> : footer}>
+      <KitButton size="sm" variant={okButtonProps?.danger ? "danger" : "primary"} loading={confirmLoading} disabled={Boolean(okButtonProps?.disabled)} onClick={() => void onOk?.()}>{okText}</KitButton></> : footer}>
     {children}
   </KitModal>;
 };
@@ -613,7 +711,10 @@ export function Dropdown({ menu, children, trigger: _trigger = ["click"], placem
   </>;
 }
 
-export function Popover({ content, title, children, trigger: _trigger = "hover", styles: _styles, mouseEnterDelay: _mouseEnterDelay }: { content: ReactNode; title?: ReactNode; children: ReactNode; trigger?: string | string[]; styles?: unknown; mouseEnterDelay?: number }) {
+export function Popover({ content, title, children, trigger: _trigger = "hover", styles: _styles, mouseEnterDelay: _mouseEnterDelay }: {
+  content: ReactNode; title?: ReactNode; children: ReactNode; trigger?: string | string[];
+  styles?: unknown; mouseEnterDelay?: number; placement?: string; [key: string]: unknown;
+}) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLSpanElement>(null);
   const [pos, setPos] = useState({ x: 0, y: 0 });
@@ -638,11 +739,11 @@ export function ColorPicker({ value, onChangeComplete, onClear, showText: _showT
   </span>;
 }
 
-export function AutoComplete({ value, onChange, options = [], placeholder, disabled, className, style, maxLength, allowClear: _allowClear, filterOption: _filterOption, onSelect, ...props }: {
+export function AutoComplete({ value, onChange, options = [], placeholder, disabled, className, style, maxLength, allowClear: _allowClear, filterOption: _filterOption, onSelect, notFoundContent: _notFoundContent, ...props }: {
   value?: string; onChange?: (value: string) => void; onSelect?: (value: string) => void;
   options?: Array<{ value: string; label?: ReactNode }>; placeholder?: string; disabled?: boolean;
   className?: string; style?: CSSProperties; maxLength?: number; allowClear?: boolean;
-  filterOption?: (input: string, option?: any) => boolean; [key: string]: unknown;
+  filterOption?: boolean | ((input: string, option?: any) => boolean); [key: string]: unknown;
 }) {
   const id = useId();
   return <>
@@ -706,7 +807,7 @@ export const Menu = (_props: Record<string, unknown>) => null;
 /** 向导步骤条：所有步骤保持可切换，前进校验由业务 onChange 决定。 */
 export function Steps({ items, current = 0, onChange, className }: {
   items: Array<{ title: ReactNode }>; current?: number; onChange?: (index: number) => void;
-  type?: string; className?: string;
+  type?: string; className?: string; [key: string]: unknown;
 }) {
   return <ol className={cn("mb-5 flex flex-wrap gap-1 border-b border-line", className)}>
     {items.map((item, index) => <li key={index} className="min-w-0 flex-1">
@@ -726,7 +827,8 @@ export function Steps({ items, current = 0, onChange, className }: {
 export function Popconfirm({ title, description, onConfirm, onCancel, okText = "确定", cancelText = "取消",
   okButtonProps, children }: {
   title: ReactNode; description?: ReactNode; onConfirm?: () => void | Promise<void>; onCancel?: () => void;
-  okText?: string; cancelText?: string; okButtonProps?: { danger?: boolean; disabled?: boolean }; children: ReactNode;
+  okText?: string; cancelText?: string; okButtonProps?: Record<string, unknown>; children: ReactNode;
+  audit?: boolean; placement?: string; [key: string]: unknown;
 }) {
   const { modal } = App.useApp();
   const child = Children.only(children) as ReactElement<Record<string, unknown>>;
@@ -766,12 +868,12 @@ function TreeRows({ nodes, depth, selectedKeys, onSelect, draggable, onDrop, exp
           selectedKeys.includes(node.key) && "bg-accent-soft")}
         style={{ paddingLeft: 6 + depth * 18 }}
         draggable={draggable}
-        onDragStart={(event) => { event.dataTransfer.setData("text/pong-tree-key", node.key); event.stopPropagation(); }}
+        onDragStart={(event) => { event.dataTransfer.setData("application/x-legacy-tree-key", node.key); event.stopPropagation(); }}
         onDragOver={(event) => { if (draggable) event.preventDefault(); }}
         onDrop={(event) => {
           if (!draggable) return;
           event.preventDefault(); event.stopPropagation();
-          const dragKey = event.dataTransfer.getData("text/pong-tree-key");
+          const dragKey = event.dataTransfer.getData("application/x-legacy-tree-key");
           if (dragKey) onDrop?.({ dragNode: { key: dragKey }, node: { key: node.key }, dropPosition: 0 });
         }}
       >
@@ -833,18 +935,19 @@ export function Tree({ treeData = [], selectedKeys = [], onSelect, draggable, on
   </div>;
 }
 
-export function Statistic({ title, value, prefix, valueStyle }: {
-  title: ReactNode; value: ReactNode; prefix?: ReactNode; valueStyle?: CSSProperties;
+export function Statistic({ title, value, prefix, suffix, valueStyle }: {
+  title: ReactNode; value: ReactNode; prefix?: ReactNode; suffix?: ReactNode; valueStyle?: CSSProperties;
+  styles?: { content?: CSSProperties }; [key: string]: unknown;
 }) {
   return <div className="min-w-0">
     <div className="flex items-center gap-1.5 text-[12px] text-muted">{prefix}{title}</div>
-    <div className="mt-1.5 text-[26px] font-semibold leading-tight text-ink" style={valueStyle}>{value}</div>
+    <div className="mt-1.5 text-[26px] font-semibold leading-tight text-ink" style={valueStyle}>{value}{suffix}</div>
   </div>;
 }
 
 export function Segmented<T extends string | number>({ value, onChange, options, className, size: _size }: {
-  value?: T; onChange?: (value: T) => void; size?: string;
-  options?: Array<{ value: T; label: ReactNode; disabled?: boolean }>; className?: string;
+  value?: T; onChange?: (value: T) => void; size?: string; block?: boolean;
+  options?: Array<{ value: T; label: ReactNode; disabled?: boolean }>; className?: string; [key: string]: unknown;
 }) {
   return <div className={cn("inline-flex flex-wrap rounded-lg border border-line bg-sunken p-0.5", className)}>
     {options?.map((option) => <button key={String(option.value)} type="button" disabled={option.disabled}
@@ -881,6 +984,85 @@ export function Table<T extends object>({ columns = [], dataSource = [], rowKey,
       </tr>)}</tbody>
     </table>
   </div>;
+}
+
+/* ------------------------------------------------------------------ 单选 */
+
+const RadioContext = createContext<{ value?: unknown; onChange?: (value: unknown) => void } | null>(null);
+
+/** 同时兼容 `Radio.Group` 的受控分组（context）与裸 `<Radio checked onChange>`（ieh 旧写法）。 */
+function RadioBase({ value, checked, onChange, disabled, children }: {
+  value?: unknown; checked?: boolean; disabled?: boolean; children?: ReactNode;
+  onChange?: (event: { target: { value?: unknown; checked?: boolean } }) => void;
+}) {
+  const group = useContext(RadioContext);
+  const active = group ? group.value === value : Boolean(checked);
+  return <label className={cn("inline-flex cursor-pointer items-start gap-2 text-[12.5px] text-ink-soft", disabled && "opacity-50")}>
+    <input type="radio" className="mt-0.5" value={value === undefined ? undefined : String(value)}
+      checked={active} disabled={disabled}
+      onChange={() => {
+        group?.onChange?.(value);
+        onChange?.({ target: { value, checked: true } });
+      }} />
+    <span>{children}</span>
+  </label>;
+}
+
+function RadioGroup({ value, onChange, options, children, disabled, style, className }: {
+  value?: unknown; disabled?: boolean;
+  onChange?: (event: { target: { value: unknown } }) => void;
+  options?: Array<{ value: unknown; label: ReactNode; disabled?: boolean }>;
+  children?: ReactNode; style?: CSSProperties; className?: string; [key: string]: unknown;
+}) {
+  return <RadioContext.Provider value={{ value, onChange: (next: unknown) => onChange?.({ target: { value: next } }) }}>
+    <div role="radiogroup" style={style} className={cn("flex flex-wrap items-center gap-3", className)}>
+      {options?.map((option) => <RadioBase key={String(option.value)} value={option.value} disabled={disabled || option.disabled}>{option.label}</RadioBase>)}
+      {children}
+    </div>
+  </RadioContext.Provider>;
+}
+
+export const Radio = Object.assign(RadioBase, { Button: RadioBase, Group: RadioGroup });
+
+/** antd 的 Tree 节点类型名，遗留页面按旧名导入。 */
+export type DataNode = LegacyTreeNode;
+export type TreeNodeData = LegacyTreeNode;
+
+/* ---------------------------------------------------------------- 上传 */
+
+/** 只承接遗留页面的选择文件交互，实际上传由调用方的 beforeUpload 决定。 */
+function UploadBase({ children, beforeUpload, accept, disabled, className }: {
+  children?: ReactNode;
+  beforeUpload?: (file: File) => boolean | Promise<boolean>;
+  showUploadList?: boolean; maxCount?: number; accept?: string; disabled?: boolean; className?: string;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const choose = (files: FileList | null) => {
+    const file = files?.[0];
+    if (file) void beforeUpload?.(file);
+    if (inputRef.current) inputRef.current.value = "";
+  };
+  return <div className={className} onDragOver={(event) => { event.preventDefault(); }}
+    onDrop={(event) => { event.preventDefault(); if (!disabled) choose(event.dataTransfer.files); }}>
+    <button type="button" disabled={disabled} className="block w-full border-0 bg-transparent p-0 text-left disabled:cursor-not-allowed"
+      onClick={() => inputRef.current?.click()}>{children}</button>
+    <input ref={inputRef} type="file" className="hidden" accept={accept} disabled={disabled} onChange={(event) => choose(event.target.files)} />
+  </div>;
+}
+export const Upload = Object.assign(UploadBase, {
+  Dragger: UploadBase,
+  LIST_IGNORE: "__LIST_IGNORE__",
+});
+
+export function Avatar({ children, size: _size, icon }: { children?: ReactNode; size?: number | string; icon?: ReactNode }) {
+  return <span className="inline-flex size-7 items-center justify-center rounded-full bg-accent-soft text-accent-strong">{icon ?? children}</span>;
+}
+
+/* ------------------------------------------------------------------ 树 */
+
+/** ieh 旧页面的折叠集合语义：分组默认收起。 */
+export function defaultCollapsedKeys(groupKeys: string[], expandAll = false): Set<string> {
+  return new Set(expandAll ? [] : groupKeys);
 }
 
 /** 旧页面共享的列描述类型。 */

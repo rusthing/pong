@@ -1148,8 +1148,8 @@ thead .pong-sticky-right {
 }
 
 /* 当前 Row/Col 兼容层把 span 写成 CSS 变量；在本表单内恢复栅格跨度。 */
-.pong-check-item-form .alarm-col {
-  grid-column: span var(--alarm-span, 24);
+.pong-check-item-form .legacy-col {
+  grid-column: span var(--legacy-span, 24);
 }
 
 .pong-qe select option {
