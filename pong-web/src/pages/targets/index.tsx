@@ -18,7 +18,7 @@ import type {
 import { groupApi } from '@/api/group';
 import { targetApi } from '@/api/target';
 import type { QueryParams } from '@/api/client';
-import { usePaged } from '@/hooks/usePaged';
+import { usePagedQuery } from '@/lib/usePagedQuery';
 import {
   PROTOCOL_OPTIONS,
   STATUS_OPTIONS,
@@ -56,7 +56,7 @@ function latestMetrics(raw?: string | null): Array<[string, string]> {
 export default function TargetsPage() {
   const toast = useToast();
   const auditConfirm = useAuditConfirm();
-  const page = usePaged<PongTargetListItemVo>(targetApi.searchPageByGroup, {}, 20);
+  const page = usePagedQuery<PongTargetListItemVo>(targetApi.searchPageByGroup, {}, 20, 'pong-targets-page');
   const [groups, setGroups] = useState<PongGroupTreeVo[]>([]);
   const [groupsError, setGroupsError] = useState('');
   const [scanTickMs, setScanTickMs] = useState(60_000);

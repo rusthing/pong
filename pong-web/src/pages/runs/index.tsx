@@ -3,7 +3,7 @@ import { RefreshCw, RotateCcw } from 'lucide-react';
 import type { Id, PongProbeRunVo, ProbeProtocol, ProbeStatus } from '@/api/types';
 import { runApi } from '@/api/run';
 import type { QueryParams } from '@/api/client';
-import { usePaged } from '@/hooks/usePaged';
+import { usePagedQuery } from '@/lib/usePagedQuery';
 import {
   PROTOCOL_OPTIONS,
   STATUS_OPTIONS,
@@ -18,7 +18,7 @@ import { ProbeResultView } from '@/components/ProbeResultView';
 import { Button, ErrorBlock, Input, PageHeader } from '@/components/ui/primitives';
 
 export default function RunsPage() {
-  const page = usePaged<PongProbeRunVo>(runApi.searchPage, {}, 20);
+  const page = usePagedQuery<PongProbeRunVo>(runApi.searchPage, {}, 20, 'pong-runs-page');
   const [keyword, setKeyword] = useState('');
   const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({});
   const [expandedKeys, setExpandedKeys] = useState<Id[]>([]);
