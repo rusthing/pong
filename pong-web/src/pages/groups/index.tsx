@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ChevronsDownUp, ChevronsUpDown, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
 import type { PongGroupTreeVo } from '@/api/types';
 import { groupApi } from '@/api/group';
 import { flattenGroups } from '@/lib/group-tree';
 import { SpecTable } from '@/components/SpecTable';
 import { Alert, Button, Form, Input, Modal, Select, useAuditConfirm } from '@/components/ui/compat';
 import { PageHeader } from '@/components/ui/primitives';
+import { TreeExpandControls } from '@/components/ui/tree-expand-controls';
 import { useToast } from '@/components/ui/overlay';
 
 interface GroupFormValues {
@@ -121,8 +122,14 @@ export default function GroupsPage() {
         subtitle="路径枚举树按层级管理；计数分别表示直属目标与含子树目标。"
         actions={
           <>
-            <Button icon={<ChevronsDownUp size={14} />} onClick={() => setExpandedKeys([])}>全部收起</Button>
-            <Button icon={<ChevronsUpDown size={14} />} onClick={() => setExpandedKeys(parentCodes)}>全部展开</Button>
+            {/* 规范 §7 第 8 条：展开 / 收起只留图标 + hint。 */}
+            <TreeExpandControls
+              label="分组"
+              allExpanded={parentCodes.length > 0 && parentCodes.every((code) => expandedKeys.includes(code))}
+              allCollapsed={expandedKeys.length === 0}
+              onExpandAll={() => setExpandedKeys(parentCodes)}
+              onCollapseAll={() => setExpandedKeys([])}
+            />
             <Button type="primary" icon={<Plus size={14} />} onClick={() => openCreate()}>新建根分组</Button>
           </>
         }

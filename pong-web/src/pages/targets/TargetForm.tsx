@@ -13,14 +13,13 @@ import { targetApi } from '@/api/target';
 import {
   PROTOCOL_OPTIONS,
   SEVERITY_OPTIONS,
-  msToDatetimeLocal,
   parseJson,
   prettyJson,
-  datetimeLocalToMs,
   toNumber,
 } from '@/dic';
 import { flattenGroups } from '@/lib/group-tree';
 import { Button, Checkbox, Field, Input, Select, Textarea } from '@/components/ui/primitives';
+import { DateTimeInput } from '@/components/ui/date-time-input';
 import { useToast } from '@/components/ui/overlay';
 import { Alert, Modal } from '@/components/ui/compat';
 import { ProbeResultView } from '@/components/ProbeResultView';
@@ -44,7 +43,8 @@ interface FormState {
   timeoutMs: string;
   failThreshold: string;
   recoverThreshold: string;
-  silenceUntil: string;
+  /** 静默截止时刻（毫秒时间戳，null = 不静默）；输入框统一用 DateTimeInput。 */
+  silenceUntil: number | null;
   remark: string;
   tagsText: string;
 }
@@ -387,7 +387,7 @@ export function TargetForm({
     timeoutMs: String(target?.timeoutMs ?? 5000),
     failThreshold: String(target?.failThreshold ?? 3),
     recoverThreshold: String(target?.recoverThreshold ?? 2),
-    silenceUntil: msToDatetimeLocal(target?.silenceUntilMs),
+    silenceUntil: target?.silenceUntilMs ? Number(target.silenceUntilMs) : null,
     remark: target?.remark ?? '',
     tagsText: tagsToText(target?.tagsJson),
   }));
@@ -504,7 +504,7 @@ export function TargetForm({
     timeoutMs: String(toNumber(state.timeoutMs)),
     failThreshold: toNumber(state.failThreshold),
     recoverThreshold: toNumber(state.recoverThreshold),
-    silenceUntilMs: datetimeLocalToMs(state.silenceUntil) ?? null,
+    silenceUntilMs: state.silenceUntil === null ? null : String(state.silenceUntil),
     remark: state.remark.trim() || null,
   });
 
@@ -691,7 +691,12 @@ export function TargetForm({
                   <NumberInput value={state.recoverThreshold} min={1} max={60} onChange={(value) => update('recoverThreshold', value)} />
                 </Field>
                 <Field label="静默截止时间" hint="留空表示不静默；也可在列表行内快捷设置或取消。">
-                  <Input type="datetime-local" value={state.silenceUntil} onChange={(event) => update('silenceUntil', event.target.value)} />
+                  <DateTimeInput
+                    value={state.silenceUntil}
+                    onChange={(next) => update('silenceUntil', next)}
+                    ariaLabel="静默截止时间"
+                    placeholder="留空表示不静默"
+                  />
                 </Field>
               </div>
               <Field label="当前协议配置（只读预览）" hint="包含 protocol envelope；最终规范化与严格校验由服务端完成。">

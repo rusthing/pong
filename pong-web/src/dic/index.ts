@@ -115,17 +115,3 @@ export function prettyJson(raw?: string | null): string {
   }
 }
 
-/** datetime-local 值转毫秒；空值由调用方决定是否不传。 */
-export function datetimeLocalToMs(value: string): string | undefined {
-  if (!value) return undefined;
-  const ms = new Date(value).getTime();
-  return Number.isFinite(ms) ? String(ms) : undefined;
-}
-
-export function msToDatetimeLocal(value?: string | number | null): string {
-  if (value === undefined || value === null || value === '') return '';
-  const date = new Date(Number(value));
-  if (Number.isNaN(date.getTime())) return '';
-  const pad = (part: number) => String(part).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}

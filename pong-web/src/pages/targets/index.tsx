@@ -26,17 +26,17 @@ import {
   formatMs,
   parseJson,
   prettyJson,
-  datetimeLocalToMs,
   severityLabel,
   SEVERITY_TONE,
   protocolLabel,
 } from '@/dic';
 import { flattenGroups } from '@/lib/group-tree';
 import { SpecTable, specColumnFilterParams, type SpecColumn } from '@/components/SpecTable';
+import { DateTimeInput } from '@/components/ui/date-time-input';
 import type { ColumnFilterValues } from '@/components/crud/column-filter';
 import { StatusBadge } from '@/components/StatusTag';
 import { ProbeResultView } from '@/components/ProbeResultView';
-import { Badge, Button, ErrorBlock, Input, PageHeader, ResetFiltersButton, SearchInput, Select, Switch } from '@/components/ui/primitives';
+import { Badge, Button, ErrorBlock, PageHeader, ResetFiltersButton, SearchInput, Select, Switch } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/overlay';
 import { Alert, Modal, useAuditConfirm } from '@/components/ui/compat';
 import { TargetForm } from './TargetForm';
@@ -71,7 +71,8 @@ export default function TargetsPage() {
   const [busyId, setBusyId] = useState<Id | null>(null);
   const [result, setResult] = useState<{ title: string; value: PongProbeResultVo } | null>(null);
   const [silenceTarget, setSilenceTarget] = useState<PongTargetListItemVo | null>(null);
-  const [silenceUntil, setSilenceUntil] = useState('');
+  /** 静默截止时刻（毫秒时间戳）：与 DateTimeInput、lib/date-range 同一份换算。 */
+  const [silenceUntilMs, setSilenceUntilMs] = useState<number | null>(null);
   const [silenceSaving, setSilenceSaving] = useState(false);
 
   const flatGroups = useMemo(() => flattenGroups(groups), [groups]);
@@ -255,21 +256,22 @@ export default function TargetsPage() {
 
   const openSilence = (row: PongTargetListItemVo) => {
     setSilenceTarget(row);
-    const date = new Date(Date.now() + 60 * 60 * 1000);
-    const pad = (part: number) => String(part).padStart(2, '0');
-    setSilenceUntil(`${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`);
+    // 默认给一小时后的整分：DateTimeInput 只选到分，带上秒会显示成下一秒前的空档。
+    const next = new Date(Date.now() + 60 * 60 * 1000);
+    next.setSeconds(0, 0);
+    setSilenceUntilMs(next.getTime());
   };
 
   const submitSilence = async (cancel = false) => {
     if (!silenceTarget) return;
-    const until = datetimeLocalToMs(silenceUntil);
+    const until = silenceUntilMs;
     if (!cancel && !until) {
       toast.error('请选择静默截止时间');
       return;
     }
     setSilenceSaving(true);
     try {
-      await targetApi.silence(silenceTarget.id, until ?? '0', cancel);
+      await targetApi.silence(silenceTarget.id, until === null ? '0' : String(until), cancel);
       toast.success(cancel ? '已取消静默' : '静默时间已更新');
       setSilenceTarget(null);
       page.reload();
@@ -432,7 +434,12 @@ export default function TargetsPage() {
           }>
           <div className="space-y-3">
             <p className="text-[12px] leading-relaxed text-muted">静默期间仍按计划探测和记录历史，但不发送报警。截止时间按本机时区选择，提交时转换为毫秒时间戳。</p>
-            <Input type="datetime-local" value={silenceUntil} onChange={(event) => setSilenceUntil(event.target.value)} />
+            <DateTimeInput
+              value={silenceUntilMs}
+              onChange={setSilenceUntilMs}
+              ariaLabel="静默截止时间"
+              placeholder="选择静默截止时间"
+            />
           </div>
         </Modal>
       )}
