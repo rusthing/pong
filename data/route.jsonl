@@ -92,3 +92,5 @@
 {"m":"PUT","p":"/pong/group","a":"authz","g":"013001002"}
 {"m":"PUT","p":"/pong/target","a":"authz","g":"013001001"}
 {"m":"GET","p":"/pong/openapi.json","a":"authn"}
+{"m":"GET","p":"/pong/swagger-ui","a":"authn"}
+{"m":"GET","p":"/pong/swagger-ui/{*rest}","a":"authn"}
