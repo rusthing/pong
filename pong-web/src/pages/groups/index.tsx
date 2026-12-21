@@ -149,7 +149,7 @@ export default function GroupsPage() {
             { title: 'treeCode', dataIndex: 'treeCode', width: 130, render: (value: string) => <span className="font-mono text-[11px] text-muted">{value}</span> },
             { title: '备注', dataIndex: 'remark', ellipsis: true, render: (value?: string | null) => value || '—' },
             {
-              title: '操作', key: 'actions', width: 230, fixed: 'right', sortable: false,
+              title: '操作', key: 'actions', fixed: 'right', sortable: false,
               render: (_, row) => (
                 <div className="flex items-center gap-1">
                   <Button size="xs" variant="ghost" icon={<Plus size={12} />} onClick={() => openCreate(row.treeCode)}>子分组</Button>

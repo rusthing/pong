@@ -137,12 +137,12 @@ export default function TargetsPage() {
       render: (value: Id | null) => value && Number(value) > Date.now() ? <span className="text-warn">{formatMs(value)}</span> : '—',
     },
     {
-      title: '启用', dataIndex: 'enabled', width: 76, filter: { field: 'enabled', type: 'boolean', required: true },
+      title: '启用', dataIndex: 'enabled', filter: { field: 'enabled', type: 'boolean', required: true },
       render: (value: boolean, row) => <Switch size="sm" checked={value} disabled={busyId === row.id} label={value ? '已启用' : '已停用'}
         onChange={(next) => void toggleEnabled(row, next)} />,
     },
     {
-      title: '操作', key: 'actions', width: 300, fixed: 'right', sortable: false,
+      title: '操作', key: 'actions', fixed: 'right', sortable: false,
       render: (_, row) => (
         <div className="flex flex-wrap items-center gap-1" onClick={(event) => event.stopPropagation()}>
           <Button size="xs" variant="ghost" icon={<Pencil size={12} />} onClick={() => openEdit(row)} aria-label="编辑" title="编辑" />
