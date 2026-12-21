@@ -2,6 +2,9 @@
 //!
 //! Pong 不自行校验令牌或权限点。生产环境只接受网关注入的 `X-User-Id`；
 //! `dev` 固定为系统操作人 0，并覆盖客户端传入的任意身份。
+//!
+//! 只包业务路由（`ROUTER_LAYER_SLICE`）：契约面（`/{service}/openapi.json` 与
+//! `authn` 模式的 Swagger UI）由框架在钩子之后合并，登录要求由网关判，服务侧不拦。
 
 use axum::extract::Request;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
