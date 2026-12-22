@@ -117,14 +117,12 @@ export default function RunsPage() {
           </button>
         </div>
         {page.error && <ErrorBlock error={page.error} title="运行记录加载失败" onRetry={page.reload} />}
-        {!page.error && (
-          <SpecTable<PongProbeRunVo>
+        <SpecTable<PongProbeRunVo>
             pageKey="pong-runs"
             rowKey="id"
             loading={page.loading}
             dataSource={page.data.list}
             minWidth={1280}
-            seq={false}
             onReload={page.reload}
             columnFilters={columnFilters}
             onColumnFiltersChange={(next) => { setColumnFilters(next); page.search(query(specColumnFilterParams(columns, next))); }}
@@ -151,7 +149,6 @@ export default function RunsPage() {
               pageSize: page.pageSize,
               total: page.data.total,
               showSizeChanger: true,
-              showTotal: (total) => `共 ${total} 条`,
               onChange: (nextPage, nextSize) => {
                 if (nextSize !== page.pageSize) page.setPageSize(nextSize);
                 else page.setPageNum(nextPage);
@@ -160,7 +157,6 @@ export default function RunsPage() {
             columns={columns}
             locale={{ emptyText: '当前筛选条件下还没有运行记录' }}
           />
-        )}
       </section>
     </div>
   );

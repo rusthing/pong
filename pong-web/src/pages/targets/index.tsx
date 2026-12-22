@@ -350,12 +350,10 @@ export default function TargetsPage() {
               ariaLabel="搜索拨测目标"
             />
             <ResetFiltersButton onReset={resetFilters} />
-            <Button size="sm" variant="ghost" icon={<RefreshCw size={13} />} onClick={page.reload}>刷新</Button>
           </div>
 
           {page.error && <ErrorBlock error={page.error} title="目标列表加载失败" onRetry={page.reload} />}
-          {!page.error && (
-            <SpecTable<PongTargetListItemVo>
+          <SpecTable<PongTargetListItemVo>
               pageKey="pong-targets"
               columnFilters={columnFilters}
               onColumnFiltersChange={(next) => { setColumnFilters(next); page.search(query(specColumnFilterParams(columns, next))); }}
@@ -364,13 +362,11 @@ export default function TargetsPage() {
               dataSource={page.data.list}
               minWidth={1760}
               onReload={page.reload}
-              seq={false}
               pagination={{
                 current: page.pageNum,
                 pageSize: page.pageSize,
                 total: page.data.total,
                 showSizeChanger: true,
-                showTotal: (total) => `共 ${total} 个目标`,
                 onChange: (nextPage, nextSize) => {
                   if (nextSize !== page.pageSize) page.setPageSize(nextSize);
                   else page.setPageNum(nextPage);
@@ -400,7 +396,6 @@ export default function TargetsPage() {
               }}
               columns={columns}
             />
-          )}
         </section>
       </div>
 
