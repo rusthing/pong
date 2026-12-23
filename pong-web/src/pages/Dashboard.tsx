@@ -18,7 +18,7 @@ import { formatDurationMs, formatMs, formatPercent, protocolLabel, toNumber } fr
 import { SpecTable } from '@/components/SpecTable';
 import { StatusBadge } from '@/components/StatusTag';
 import { Alert, Card } from '@/components/ui/compat';
-import { Button, PageHeader, StatCard } from '@/components/ui/primitives';
+import { Button, PageHeader, StatCard, StatCardRow } from '@/components/ui/primitives';
 
 const EMPTY: PongOverviewVo = {
   targetTotal: '0',
@@ -67,18 +67,16 @@ export default function Dashboard() {
         actions={<Link to="/targets"><Button variant="primary" icon={<RadioTower size={14} />}>管理目标</Button></Link>}
       />
       {error && <Alert type="error" showIcon message="概览加载失败" description={error} className="mb-4" />}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <StatCardRow storageKey="pong-dashboard" title="探测概览" cols="sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="目标总数" value={toNumber(overview.targetTotal)} icon={<RadioTower size={17} />} footer={`已启用 ${toNumber(overview.targetEnabled)}`} />
         <StatCard label="健康" value={toNumber(overview.healthyCount)} accent="success" icon={<CheckCircle2 size={17} />} footer="最近状态满足全部断言与阈值" />
         <StatCard label="异常 / 失败" value={`${toNumber(overview.unhealthyCount)} / ${toNumber(overview.errorCount)}`} accent="danger" icon={<XCircle size={17} />} footer={`未探测 ${toNumber(overview.unknownCount)}`} />
         <StatCard label="未收口报警" value={toNumber(overview.openAlertCount)} accent="warn" icon={<BellRing size={17} />} footer={`静默中 ${toNumber(overview.silencedCount)}`} />
-      </div>
-      <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="24 小时探测" value={toNumber(overview.runCount24h)} icon={<Activity size={17} />} footer={`成功 ${toNumber(overview.successCount24h)} 次`} />
         <StatCard label="24 小时成功率" value={formatPercent(overview.successRate24h)} accent={overview.successRate24h == null ? 'default' : overview.successRate24h >= 95 ? 'success' : 'warn'} icon={<Gauge size={17} />} footer={overview.successRate24h == null ? '窗口内还没有探测记录' : '按实际完成次数计算'} />
         <StatCard label="静默目标" value={toNumber(overview.silencedCount)} icon={<PauseCircle size={17} />} footer="静默不停止探测与历史记录" />
         <StatCard label="未探测" value={toNumber(overview.unknownCount)} icon={<Clock3 size={17} />} footer="包括从未执行与状态未知的目标" />
-      </div>
+      </StatCardRow>
 
       <Card
         className="mt-4"
