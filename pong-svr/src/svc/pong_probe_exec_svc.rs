@@ -608,13 +608,11 @@ impl PongProbeExecSvc {
             .map(str::trim)
             .filter(|v| !v.is_empty())
         {
-            let pattern = format!("%{}%", keyword.replace(['%', '_'], ""));
-            query = query.filter(
-                Condition::any()
-                    .add(TargetColumn::Code.like(&pattern))
-                    .add(TargetColumn::Name.like(&pattern))
-                    .add(TargetColumn::Address.like(&pattern)),
-            );
+            // 多关键字 AND + 单关键字跨列 OR、大小写不敏感、通配符按字面量：统一走 robotech。
+            query = query.filter(robotech::dao::build_like_condition(
+                keyword,
+                &[TargetColumn::Code, TargetColumn::Name, TargetColumn::Address],
+            ));
         }
         // 状态来自一对一状态表，Unknown 还包括“没有状态行”的目标；带状态
         // 筛选时先合并状态再分页，确保 total 是最终过滤后的数量。
@@ -954,13 +952,14 @@ impl PongProbeExecSvc {
             .map(str::trim)
             .filter(|value| !value.is_empty())
         {
-            let pattern = format!("%{}%", keyword.replace(['%', '_'], ""));
-            query = query.filter(
-                Condition::any()
-                    .add(crate::mo::pong_probe_run::Column::TargetCode.like(&pattern))
-                    .add(crate::mo::pong_probe_run::Column::TargetName.like(&pattern))
-                    .add(crate::mo::pong_probe_run::Column::ErrorMsg.like(&pattern)),
-            );
+            query = query.filter(robotech::dao::build_like_condition(
+                keyword,
+                &[
+                    crate::mo::pong_probe_run::Column::TargetCode,
+                    crate::mo::pong_probe_run::Column::TargetName,
+                    crate::mo::pong_probe_run::Column::ErrorMsg,
+                ],
+            ));
         }
         if let Some(begin) = dto.begin_ms {
             query = query.filter(
