@@ -182,7 +182,7 @@ export default function GroupsPage() {
 
       {(creating || editing) && (
         <Modal open title={editing ? `编辑分组 · ${editing.name}` : '新建目标分组'} onCancel={close}
-          onOk={() => void submit()} okText={editing ? '保存' : '创建'} confirmLoading={saving} maskClosable={false}>
+          onOk={() => void submit()} okText={editing ? '保存' : '创建'} confirmLoading={saving}>
           <Form form={form} layout="vertical">
             <Form.Item name="name" label="分组名称" rules={[{ required: true, whitespace: true, message: '请填写分组名称' }, { max: 50, message: '不能超过 50 个字符' }]}>
               <Input maxLength={50} placeholder="如 华东机房" />

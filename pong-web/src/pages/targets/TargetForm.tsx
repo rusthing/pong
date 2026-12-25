@@ -576,7 +576,6 @@ export function TargetForm({
       title={target ? `编辑目标 · ${target.name}` : '新建拨测目标'}
       onCancel={onClose}
       footer={footer}
-      maskClosable={false}
     >
       <div className="min-w-0">
         <div className="mb-4 flex flex-wrap gap-1 border-b border-line pb-2">
