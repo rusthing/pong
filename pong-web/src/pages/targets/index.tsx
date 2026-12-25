@@ -343,9 +343,16 @@ export default function TargetsPage() {
             <SearchInput
               value={keyword}
               onChange={setKeyword}
-              onEnter={() => applyFilters()}
-              onEscape={() => { setKeyword(''); applyFilters({ _keyword: undefined }); }}
-              placeholder="编码 / 名称 / 地址，回车查询"
+              onEnter={(value) => {
+                const next = (value ?? keyword).trim();
+                setKeyword(next);
+                applyFilters({ _keyword: next || undefined });
+              }}
+              onEscape={() => {
+                setKeyword('');
+                applyFilters({ _keyword: undefined });
+              }}
+              placeholder="编码 / 名称 / 地址"
               className="w-[240px]"
               ariaLabel="搜索拨测目标"
             />

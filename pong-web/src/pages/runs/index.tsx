@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { RefreshCw, RotateCcw } from 'lucide-react';
 import type { Id, PongProbeRunVo, ProbeProtocol, ProbeStatus } from '@/api/types';
 import { runApi } from '@/api/run';
@@ -15,7 +15,7 @@ import { SpecTable, specColumnFilterParams, type SpecColumn } from '@/components
 import type { ColumnFilterValues } from '@/components/crud/column-filter';
 import { StatusBadge } from '@/components/StatusTag';
 import { ProbeResultView } from '@/components/ProbeResultView';
-import { Button, ErrorBlock, Input, PageHeader } from '@/components/ui/primitives';
+import { Button, ErrorBlock, PageHeader, SearchInput } from '@/components/ui/primitives';
 
 export default function RunsPage() {
   const page = usePagedQuery<PongProbeRunVo>(runApi.searchPage, {}, 20, 'pong-runs-page');
@@ -76,19 +76,12 @@ export default function RunsPage() {
     ...overrides,
   }), [columns, columnFilters, keyword]);
 
-  const apply = () => page.search(query());
-  // 及时查询：关键字停顿 350ms 自动提交，工具栏不再放「查询」按钮。
-  const firstRun = useRef(true);
-  useEffect(() => {
-    if (firstRun.current) {
-      firstRun.current = false;
-      return;
-    }
-    const timer = window.setTimeout(() => page.search(query()), 350);
-    return () => window.clearTimeout(timer);
-    // query 由 state 派生，依赖只列真正变化的输入
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keyword]);
+  /** 关键字输入即查：由共用 SearchInput 停顿 350ms 自动提交（不用按回车），回车 / Esc 立即提交。 */
+  const applyKeyword = (value?: string) => {
+    const next = (value ?? keyword).trim();
+    setKeyword(next);
+    page.search(query({ _keyword: next || undefined }));
+  };
 
   const reset = () => {
     setKeyword(''); setColumnFilters({});
@@ -105,7 +98,15 @@ export default function RunsPage() {
       <section className="flex min-h-0 flex-1 flex-col rounded-[14px] border border-line bg-surface p-3 shadow-panel">
         <div className="mb-3 flex flex-wrap items-center gap-2">
           {/* 目标 / 结果 / 协议 / 触发 / 执行时间已收口到表头列筛选，筛选行只留关键字。 */}
-          <Input className="w-[220px]" value={keyword} onChange={(event) => setKeyword(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); apply(); } }} placeholder="目标名称 / 编码 / 错误（回车查询）" />
+          <SearchInput
+            className="w-[220px]"
+            ariaLabel="按关键字搜索运行记录"
+            value={keyword}
+            onChange={setKeyword}
+            onEnter={applyKeyword}
+            onEscape={() => applyKeyword('')}
+            placeholder="目标名称 / 编码 / 错误"
+          />
           <button
             type="button"
             aria-label="重置筛选条件"
