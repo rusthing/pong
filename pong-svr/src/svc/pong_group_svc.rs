@@ -231,7 +231,7 @@ impl PongGroupSvc {
         Ok(rows_affected)
     }
 
-    /// 本地事务提交后对账分类；alarm 不可用只记录，不回滚分组写入。
+    /// 本地事务提交后对账事件分组；alarm 不可用只记录，不回滚分组写入。
     async fn after_write() {
         let Ok(config) = crate::config::get_app_config() else {
             return;
@@ -239,9 +239,9 @@ impl PongGroupSvc {
         if !config.api.contains_key("alarm") {
             return;
         }
-        if let Err(error) = crate::utils::PongAlarmUtils::sync_categories(&config.pong.alarm).await
+        if let Err(error) = crate::utils::PongAlarmUtils::sync_event_groups(&config.pong.alarm).await
         {
-            tracing::warn!("分组写后同步 alarm 分类失败（下次启动/写入重试）: {error:#}");
+            tracing::warn!("分组写后同步 alarm 事件分组失败（下次启动/写入重试）: {error:#}");
         }
     }
 

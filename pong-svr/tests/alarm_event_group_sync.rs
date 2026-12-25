@@ -1,9 +1,9 @@
-//! alarm 分类对账的真实 HTTP 契约测试，不依赖 PostgreSQL 或公网。
+//! alarm 事件分组对账的真实 HTTP 契约测试，不依赖 PostgreSQL 或公网。
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use alarm_api_client::AlarmEventCategoryApiClient;
+use alarm_api_client::AlarmEventGroupApiClient;
 use pong_svr::mo::pong_group::Model as GroupModel;
 use pong_svr::utils::PongAlarmUtils;
 use robotech::micro_svc::FeignApiClient;
@@ -102,13 +102,13 @@ async fn spawn_mock() -> (String, Mock) {
                     remote
                         .requests
                         .push((method.clone(), path.clone(), dto.clone()));
-                    if method == "GET" && path == "/alarm/event-category/list" {
+                    if method == "GET" && path == "/alarm/event-group/list" {
                         let extra: Vec<Value> = remote.rows.values().cloned().collect();
                         (
                             "200 OK",
                             json!({"result": 1, "msg": "ok", "timestamp": "1", "extra": extra}),
                         )
-                    } else if method == "POST" && path == "/alarm/event-category" {
+                    } else if method == "POST" && path == "/alarm/event-group" {
                         let code = dto["code"].as_str().unwrap().to_string();
                         let parent = dto["parentCode"].as_str().unwrap_or("");
                         remote.next_id += 1;
@@ -143,7 +143,7 @@ async fn spawn_mock() -> (String, Mock) {
                             "200 OK",
                             json!({"result": 1, "msg": "ok", "timestamp": "1", "extra": row}),
                         )
-                    } else if method == "PUT" && path == "/alarm/event-category" {
+                    } else if method == "PUT" && path == "/alarm/event-group" {
                         let id = dto["id"].as_str().unwrap_or("");
                         let new_parent_tree = dto.get("parentCode").map(|parent| {
                             let parent = parent.as_str().unwrap_or("");
@@ -212,19 +212,19 @@ async fn spawn_mock() -> (String, Mock) {
 }
 
 #[tokio::test]
-async fn category_sync_is_idempotent_and_tracks_rename_move_and_archive() {
+async fn event_group_sync_is_idempotent_and_tracks_rename_move_and_archive() {
     let (base_url, mock) = spawn_mock().await;
     let config = robotech::api_client::ApiClientConfig::Simple {
         base_url,
         auth: None,
         timeout: std::time::Duration::from_secs(2),
     };
-    let category_client = AlarmEventCategoryApiClient::new(FeignApiClient::new(config).await);
+    let event_group_client = AlarmEventGroupApiClient::new(FeignApiClient::new(config).await);
 
     let root = group(101, "001", "根分组");
     let child = group(102, "001001", "子分组");
-    let first = PongAlarmUtils::sync_category_rows_for_test(
-        &category_client,
+    let first = PongAlarmUtils::sync_event_group_rows_for_test(
+        &event_group_client,
         7,
         &[root.clone(), child.clone()],
     )
@@ -243,8 +243,8 @@ async fn category_sync_is_idempotent_and_tracks_rename_move_and_archive() {
     );
 
     let before_second = mock.snapshot().requests.len();
-    let second = PongAlarmUtils::sync_category_rows_for_test(
-        &category_client,
+    let second = PongAlarmUtils::sync_event_group_rows_for_test(
+        &event_group_client,
         7,
         &[root.clone(), child.clone()],
     )
@@ -266,8 +266,8 @@ async fn category_sync_is_idempotent_and_tracks_rename_move_and_archive() {
     renamed_child.name = "移动后的子分组".to_string();
     renamed_child.tree_code = "002001".to_string();
     renamed_child.remark = Some("changed".to_string());
-    let third = PongAlarmUtils::sync_category_rows_for_test(
-        &category_client,
+    let third = PongAlarmUtils::sync_event_group_rows_for_test(
+        &event_group_client,
         7,
         &[root, other_root.clone(), renamed_child],
     )
@@ -279,7 +279,7 @@ async fn category_sync_is_idempotent_and_tracks_rename_move_and_archive() {
     assert_eq!(moved.rows["pong-group-102"]["remark"], "changed");
 
     // 本地删除 child 后只归档，不删除远端记录。
-    PongAlarmUtils::sync_category_rows_for_test(&category_client, 7, &[other_root])
+    PongAlarmUtils::sync_event_group_rows_for_test(&event_group_client, 7, &[other_root])
         .await
         .unwrap();
     let archived = mock.snapshot();

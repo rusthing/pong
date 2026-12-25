@@ -155,7 +155,7 @@ fn active_alert_json() -> &'static str {
         r#""labels":null,"annotations":null,"eventPolicyId":"1","alertLevelId":"1","#,
         r#""levelGroupId":null,"regionId":null,"simulated":false,"version":"1","#,
         r#""notifyState":0,"notifyRetryMs":null,"silenced":false,"eventSourceId":"1","#,
-        r#""categoryCode":null,"categoryTreeCode":null,"title":"t","content":"c","#,
+        r#""groupCode":null,"groupTreeCode":null,"title":"t","content":"c","#,
         r#""triggerCount":1,"firstTriggerMs":"1","lastTriggerMs":"1","notifyCount":0,"#,
         r#""lastBusinessTriggerMs":null,"firstReceiveMs":"1","confirmRemark":null,"#,
         r#""confirmUserId":null,"confirmUserName":null,"confirmMs":null,"endRemark":null,"#,

@@ -235,7 +235,7 @@ body:has(#root.pong-federated),
   line-height: 1.7;
 }
 
-/* 拨测目标：左侧事件分类树 + 右侧拨测目标表 */
+/* 拨测目标：左侧事件分组树 + 右侧拨测目标表 */
 .pong-split {
   display: grid;
   grid-template-columns: 300px minmax(0, 1fr);
@@ -270,7 +270,7 @@ body:has(#root.pong-federated),
   white-space: nowrap;
 }
 
-/* 事件分类树节点：名称 + 拨测目标数，操作在 hover / 键盘聚焦时出现 */
+/* 事件分组树节点：名称 + 拨测目标数，操作在 hover / 键盘聚焦时出现 */
 .pong-tree-node {
   display: flex;
   align-items: center;
