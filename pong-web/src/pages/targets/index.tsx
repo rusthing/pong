@@ -32,6 +32,9 @@ import {
 } from '@/dic';
 import { flattenGroups } from '@/lib/group-tree';
 import { SpecTable, specColumnFilterParams, type SpecColumn } from '@/components/SpecTable';
+import { columnValuesLoader } from '@/lib/crud-api';
+
+const loadColumnValues = columnValuesLoader('/pong/target');
 import { DateTimeInput } from '@/components/ui/date-time-input';
 import type { ColumnFilterValues } from '@/components/crud/column-filter';
 import { StatusBadge } from '@/components/StatusTag';
@@ -105,7 +108,7 @@ export default function TargetsPage() {
       title: '分组', dataIndex: 'groupId', width: 110,
       render: (value: Id | null) => value ? groupNames.get(String(value)) ?? value : '未分组',
       filter: {
-        field: 'group_id', type: 'id', emptyOp: 'null',
+        field: 'group_id', type: 'id', emptyOp: 'null', dbValues: true,
         loadOptions: async () => flatGroups.map(({ node }) => ({ value: String(node.id), label: node.name })),
       },
     },
@@ -369,6 +372,7 @@ export default function TargetsPage() {
               pageKey="pong-targets"
               columnFilters={columnFilters}
               onColumnFiltersChange={(next) => { setColumnFilters(next); page.search(query(specColumnFilterParams(columns, next))); }}
+              loadColumnValues={loadColumnValues}
               rowKey="id"
               loading={page.loading}
               dataSource={page.data.list}

@@ -24,6 +24,7 @@ pub struct PongTargetDto {
         serialize_with = "wheel_rs::serde::option_option_serde::serialize",
         skip_serializing_if = "wheel_rs::serde::option_option_serde::is_none"
     )]
+    /// @values
     pub group_id: Option<u64>,
     /// 协议类型。
     pub protocol: ProbeProtocol,
