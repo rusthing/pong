@@ -84,8 +84,13 @@ export default function TargetsPage() {
   /** 列筛选一律走服务端检索参数：字段名用实体列 snake_case，聚合列不声明 `filter`。 */
   const columns: SpecColumn<PongTargetListItemVo>[] = [
     {
-      title: '目标', dataIndex: 'name', width: 210, fixed: 'left',
-      filter: { field: 'name', type: 'code', required: true },
+      title: '名称 / 编码', dataIndex: 'name', width: 210, fixed: 'left',
+      filter: {
+        fields: [
+          { label: '名称', field: 'name', type: 'text', required: true, placeholder: '名称包含…' },
+          { label: '编码', field: 'code', type: 'text', required: true, placeholder: '编码包含…' },
+        ],
+      },
       render: (_, row) => (
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
