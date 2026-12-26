@@ -16,6 +16,7 @@
 {"m":"GET","p":"/pong/group/search/list","a":"authz","g":"013001002"}
 {"m":"GET","p":"/pong/group/search/list-ex","a":"authz","g":"013001002"}
 {"m":"GET","p":"/pong/group/search/page","a":"authz","g":"013001002"}
+{"m":"GET","p":"/pong/group/search/values","a":"authz","g":"013001002"}
 {"m":"GET","p":"/pong/group/search/page-ex","a":"authz","g":"013001002"}
 {"m":"GET","p":"/pong/group/search/{id}","a":"authz","g":"013001002"}
 {"m":"GET","p":"/pong/group/tree","a":"authz","g":"013001002"}
@@ -72,6 +73,7 @@
 {"m":"GET","p":"/pong/target/search/list","a":"authz","g":"013001001"}
 {"m":"GET","p":"/pong/target/search/list-ex","a":"authz","g":"013001001"}
 {"m":"GET","p":"/pong/target/search/page","a":"authz","g":"013001001"}
+{"m":"GET","p":"/pong/target/search/values","a":"authz","g":"013001001"}
 {"m":"GET","p":"/pong/target/search/page-by-group","a":"authz","g":"013001001","o":"query"}
 {"m":"GET","p":"/pong/target/search/page-ex","a":"authz","g":"013001001"}
 {"m":"GET","p":"/pong/target/search/{id}","a":"authz","g":"013001001"}
