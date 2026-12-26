@@ -855,6 +855,7 @@ fn build_policy_with_rules(
     AlarmEventPolicyAddWithRulesDto {
         policy,
         level_rules,
+        timeout_rules: Vec::new(),
     }
 }
 
