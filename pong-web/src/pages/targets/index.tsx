@@ -31,7 +31,8 @@ import {
   protocolLabel,
 } from '@/dic';
 import { flattenGroups } from '@/lib/group-tree';
-import { SpecTable, specColumnFilterParams, type SpecColumn } from '@/components/SpecTable';
+import { SpecTable, specColumnFilterParams, type SpecColumn, type SpecSort } from '@/components/SpecTable';
+import { orderByParam } from '@/lib/table-sort';
 import { columnValuesLoader } from '@/lib/crud-api';
 
 const loadColumnValues = columnValuesLoader('/pong/target');
@@ -67,6 +68,7 @@ export default function TargetsPage() {
   const [groupId, setGroupId] = useState('');
   const [keyword, setKeyword] = useState('');
   const [columnFilters, setColumnFilters] = useState<ColumnFilterValues>({});
+  const [sorts, setSorts] = useState<SpecSort[]>([]);
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<PongTargetListItemVo | null>(null);
   const [createGroupId, setCreateGroupId] = useState('');
@@ -183,12 +185,13 @@ export default function TargetsPage() {
     tree_code: treeCode || undefined,
     ...specColumnFilterParams(columns, columnFilters),
     _keyword: keyword.trim() || undefined,
+    ...(sorts.length > 0 ? { _orderBy: orderByParam(sorts, '') } : {}),
     ...overrides,
-  }), [treeCode, keyword, columnFilters, columns]);
+  }), [treeCode, keyword, columnFilters, columns, sorts]);
 
   const applyFilters = (overrides: QueryParams = {}) => page.search(query(overrides));
   const resetFilters = () => {
-    setTreeCode(''); setGroupId(''); setKeyword(''); setColumnFilters({});
+    setTreeCode(''); setGroupId(''); setKeyword(''); setColumnFilters({}); setSorts([]);
     page.search({});
   };
 
@@ -370,6 +373,11 @@ export default function TargetsPage() {
           {page.error && <ErrorBlock error={page.error} title="目标列表加载失败" onRetry={page.reload} />}
           <SpecTable<PongTargetListItemVo>
               pageKey="pong-targets"
+              sorts={sorts}
+              onSortsChange={(next) => {
+                setSorts(next);
+                page.search(query({ _orderBy: next.length > 0 ? orderByParam(next, '') : undefined }));
+              }}
               columnFilters={columnFilters}
               onColumnFiltersChange={(next) => { setColumnFilters(next); page.search(query(specColumnFilterParams(columns, next))); }}
               loadColumnValues={loadColumnValues}
