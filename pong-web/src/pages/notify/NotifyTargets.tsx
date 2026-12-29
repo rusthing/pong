@@ -144,11 +144,22 @@ export function NotifyTargets() {
     });
   };
 
+  /** 该目标类别的默认渠道：目标没单独指定渠道时，msg 投递就按这几条走（只认显式标了默认的，可多条） */
   const defaultChannelsOf = (categoryId: string) => {
-    const rows = categoryChannels.filter((row) => String(row.targetCategoryId) === String(categoryId));
-    if (!rows.length) return channels.map((row) => String(row.id));
-    const defaults = rows.filter((row) => row.isDefault).map((row) => String(row.channelId));
-    return defaults.length ? defaults : rows.map((row) => String(row.channelId));
+    const defaults = categoryChannels
+      .filter((row) => String(row.targetCategoryId) === String(categoryId) && row.isDefault)
+      .map((row) => String(row.channelId));
+    return [...new Set(defaults)];
+  };
+
+  /** 目标实际会走的渠道：显式绑定优先；没绑定就是类别默认渠道 */
+  const effectiveChannelsOfTarget = (targetId: string, categoryId: string) => {
+    const bound = channelsOfTarget(targetId);
+    if (bound.length) return { channels: bound, inherited: false };
+    const inherited = defaultChannelsOf(categoryId)
+      .map((id) => channelById.get(String(id)))
+      .filter((row): row is MsgChannelRow => !!row);
+    return { channels: inherited, inherited: true };
   };
 
   const selectedCategoryId = Form.useWatch('targetCategoryId', form);
@@ -351,11 +362,16 @@ export function NotifyTargets() {
               {
                 title: '渠道',
                 width: 180,
-                render: (_, row) => (
-                  <Space size={4} wrap>
-                    {channelsOfTarget(String(row.id)).map((channel) => <Tag key={channel.id}>{channel.name}</Tag>)}
-                  </Space>
-                ),
+                render: (_, row) => {
+                  const { channels: effective, inherited } = effectiveChannelsOfTarget(String(row.id), String(row.targetCategoryId));
+                  if (!effective.length) return <Typography.Text type="danger">类别未配默认渠道</Typography.Text>;
+                  return (
+                    <Space size={4} wrap>
+                      {inherited ? <Tag color="blue">默认</Tag> : null}
+                      {effective.map((channel) => <Tag key={channel.id}>{channel.name}</Tag>)}
+                    </Space>
+                  );
+                },
               },
               {
                 title: '操作',
@@ -398,7 +414,8 @@ export function NotifyTargets() {
               onChange={(value) => {
                 const category = categoryById.get(String(value));
                 form.setFieldValue('targetId', category?.targetKeys?.trim() ? '' : form.getFieldValue('targetId') ?? '');
-                form.setFieldValue('channelIds', defaultChannelsOf(String(value)));
+                // 不预填默认渠道：留空就是「未指定」，投递时按类别默认渠道走
+                form.setFieldValue('channelIds', []);
               }}
             />
           </Form.Item>
@@ -424,20 +441,12 @@ export function NotifyTargets() {
           <Form.Item
             name="channelIds"
             label="渠道"
-            required
-            rules={[
-              {
-                validator: (_, value) =>
-                  Array.isArray(value) && value.length > 0
-                    ? Promise.resolve()
-                    : Promise.reject(new Error('至少选一条渠道')),
-              },
-            ]}
+            extra="留空表示不单独指定渠道，投递时按目标类别的默认渠道走；勾了就只走勾选的。"
           >
             <Select
               mode="multiple"
               options={channels.map((row) => ({ value: String(row.id), label: row.name }))}
-              placeholder="短信 / 邮件 / 大屏…"
+              placeholder="留空 = 按类别默认渠道"
             />
           </Form.Item>
         </Form>
