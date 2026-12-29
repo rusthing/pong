@@ -9,6 +9,19 @@ import { PageHeader } from '@/components/ui/primitives';
 import { TreeExpandControls } from '@/components/ui/tree-expand-controls';
 import { useToast } from '@/components/ui/overlay';
 
+import { listImportConfig } from '@/lib/list-import';
+
+/** 列表导入：经 adm 代理走 IEH，逐行调用 `POST /pong/group`。 */
+const importConfig = listImportConfig({
+  prefix: "/pong/group",
+  title: "探测分组",
+  columns: [
+    { label: "名称", field: "name", required: true },
+    { label: "父分组编码", field: "parentCode" },
+    { label: "备注", field: "remark" },
+  ],
+});
+
 interface GroupFormValues {
   name: string;
   parentCode: string;
@@ -137,6 +150,7 @@ export default function GroupsPage() {
       <section className="flex min-h-0 flex-1 flex-col rounded-[14px] border border-line bg-surface p-3 shadow-panel">
         {error && <Alert type="error" showIcon message="分组树加载失败" description={error} className="mb-3" />}
         <SpecTable<PongGroupTreeVo>
+          importConfig={importConfig}
           pageKey="pong-groups"
           rowKey="id"
           dataSource={tree}

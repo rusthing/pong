@@ -45,6 +45,28 @@ import { useToast } from '@/components/ui/overlay';
 import { Alert, Modal, useAuditConfirm } from '@/components/ui/compat';
 import { TargetForm } from './TargetForm';
 
+import { listImportConfig } from '@/lib/list-import';
+
+/** 列表导入：经 adm 代理走 IEH，逐行调用 `POST /pong/target`。 */
+const importConfig = listImportConfig({
+  prefix: "/pong/target",
+  title: "探测目标",
+  columns: [
+    { label: "编码", field: "code", required: true },
+    { label: "名称", field: "name", required: true },
+    { label: "分组ID", field: "groupId" },
+    { label: "协议", field: "protocol", kind: 1, required: true },
+    { label: "探测配置", field: "configJson", required: true },
+    { label: "标签", field: "tagsJson" },
+    { label: "严重程度", field: "severity", kind: 1, required: true },
+    { label: "探测周期（毫秒）", field: "intervalMs", kind: 1, required: true },
+    { label: "超时（毫秒）", field: "timeoutMs", kind: 1, required: true },
+    { label: "失败阈值", field: "failThreshold", kind: 1, required: true },
+    { label: "恢复阈值", field: "recoverThreshold", kind: 1, required: true },
+    { label: "备注", field: "remark" },
+  ],
+});
+
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -372,6 +394,7 @@ export default function TargetsPage() {
 
           {page.error && <ErrorBlock error={page.error} title="目标列表加载失败" onRetry={page.reload} />}
           <SpecTable<PongTargetListItemVo>
+              importConfig={importConfig}
               pageKey="pong-targets"
               sorts={sorts}
               onSortsChange={(next) => {
