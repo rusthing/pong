@@ -34,7 +34,7 @@ export const STATIC_ROUTES: Array<{ path: string; component: string }> = [
 export const LEGACY_COMPONENT_ALIASES: Record<string, string> = {};
 /** 目标分组已并入拨测目标页，旧地址回落到目标页。 */
 export const LEGACY_PATH_REDIRECTS: Record<string, string> = {
-  "/groups": "/targets",
+  "/groups": "/targets?tab=groups",
 };
 
 export function resolveComponent(component?: string): ComponentType | undefined {

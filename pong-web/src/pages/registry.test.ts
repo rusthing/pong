@@ -45,7 +45,7 @@ describe("pong 页面 registry / 菜单 / URN", () => {
   });
 
   it("旧分组地址重定向到目标页", () => {
-    expect(LEGACY_PATH_REDIRECTS["/groups"]).toBe("/targets");
+    expect(LEGACY_PATH_REDIRECTS["/groups"]).toBe("/targets?tab=groups");
   });
 
   it("manifest 与 PAGE_COMPONENTS 一致（需先运行 pnpm manifest）", () => {

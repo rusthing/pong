@@ -42,10 +42,14 @@ import { StatusBadge } from '@/components/StatusTag';
 import { ProbeResultView } from '@/components/ProbeResultView';
 import { Badge, Button, ErrorBlock, PageHeader, ResetFiltersButton, SearchInput, Select, Switch } from '@/components/ui/primitives';
 import { useToast } from '@/components/ui/overlay';
-import { Alert, Form, Input, Modal, Select as CompatSelect, useAuditConfirm } from '@/components/ui/compat';
+import { Alert, Modal, useAuditConfirm } from '@/components/ui/compat';
 import { TargetForm } from './TargetForm';
 
 import { listImportConfig } from '@/lib/list-import';
+import { TabBar } from '@/components/ui/tabs';
+import { GroupManager } from './GroupManager';
+import { useSearchParams } from 'react-router-dom';
+import { cn } from '@/lib/utils';
 
 /** 列表导入：经 adm 代理走 IEH，逐行调用 `POST /pong/target`。 */
 const importConfig = listImportConfig({
@@ -71,12 +75,6 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-interface GroupFormValues {
-  name: string;
-  parentCode: string;
-  remark: string;
-}
-
 function latestMetrics(raw?: string | null): Array<[string, string]> {
   const metrics = parseJson<Record<string, unknown>>(raw, {});
   return Object.entries(metrics)
@@ -88,6 +86,8 @@ function latestMetrics(raw?: string | null): Array<[string, string]> {
 export default function TargetsPage() {
   const toast = useToast();
   const auditConfirm = useAuditConfirm();
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState<'targets' | 'groups'>(() => searchParams.get('tab') === 'groups' ? 'groups' : 'targets');
   const page = usePagedQuery<PongTargetListItemVo>(targetApi.searchPageByGroup, {}, 20, 'pong-targets-page');
   const [groups, setGroups] = useState<PongGroupTreeVo[]>([]);
   const [groupsError, setGroupsError] = useState('');
@@ -107,10 +107,6 @@ export default function TargetsPage() {
   /** 静默截止时刻（毫秒时间戳）：与 DateTimeInput、lib/date-range 同一份换算。 */
   const [silenceUntilMs, setSilenceUntilMs] = useState<number | null>(null);
   const [silenceSaving, setSilenceSaving] = useState(false);
-  const [groupEditing, setGroupEditing] = useState<PongGroupTreeVo | null>(null);
-  const [groupCreating, setGroupCreating] = useState<{ parentCode: string } | null>(null);
-  const [groupSaving, setGroupSaving] = useState(false);
-  const [groupForm] = Form.useForm<GroupFormValues>();
 
   const flatGroups = useMemo(() => flattenGroups(groups), [groups]);
   const groupNames = useMemo(
@@ -211,78 +207,6 @@ export default function TargetsPage() {
     void loadGroups();
     targetApi.scanConfig().then((config) => setScanTickMs(Number(config.scanTickMs) || 60_000)).catch(() => undefined);
   }, [loadGroups]);
-
-  const openGroupCreate = (parentCode = '') => {
-    setGroupEditing(null);
-    setGroupCreating({ parentCode });
-    groupForm.resetFields();
-    groupForm.setFieldsValue({ name: '', parentCode, remark: '' });
-  };
-
-  const openGroupEdit = (node: PongGroupTreeVo) => {
-    setGroupCreating(null);
-    setGroupEditing(node);
-    groupForm.resetFields();
-    groupForm.setFieldsValue({ name: node.name, parentCode: node.parentCode ?? '', remark: node.remark ?? '' });
-  };
-
-  const closeGroupEditor = () => {
-    if (groupSaving) return;
-    setGroupEditing(null);
-    setGroupCreating(null);
-  };
-
-  const submitGroup = async () => {
-    const values = await groupForm.validateFields();
-    setGroupSaving(true);
-    try {
-      const nextParentCode = values.parentCode || null;
-      const payload = {
-        name: values.name.trim(),
-        // 父级未变化时不提交 parentCode，避免每次普通改名都触发树移动。
-        parentCode: groupEditing && nextParentCode === (groupEditing.parentCode ?? null) ? undefined : nextParentCode,
-        remark: values.remark?.trim() || null,
-      };
-      if (groupEditing) await groupApi.modify({ id: groupEditing.id, ...payload });
-      else await groupApi.add(payload);
-      toast.success(groupEditing ? '分组已保存' : '分组已创建');
-      closeGroupEditor();
-      await loadGroups();
-      page.reload();
-    } catch (reason) {
-      toast.error('保存分组失败', errorText(reason));
-    } finally {
-      setGroupSaving(false);
-    }
-  };
-
-  const removeGroup = (node: PongGroupTreeVo) => {
-    void auditConfirm({
-      title: `确认删除分组「${node.name}」？`,
-      content: `删除会连同其下空的子分组一起清理；若本组或子组仍有拨测目标，服务端会拒绝删除。请输入审核口令。`,
-      okText: '删除分组',
-      onOk: async () => {
-        await groupApi.remove(node.id);
-        toast.success('分组已删除');
-        if (treeCode && (treeCode === node.treeCode || treeCode.startsWith(node.treeCode))) {
-          setTreeCode('');
-          setGroupId('');
-          page.search({});
-        } else {
-          page.reload();
-        }
-        await loadGroups();
-      },
-    }).catch((reason) => toast.error('删除分组失败', errorText(reason)));
-  };
-
-  const editingTreeCode = groupEditing?.treeCode;
-  const parentOptions = flatGroups
-    .filter(({ node }) => !editingTreeCode || !node.treeCode.startsWith(editingTreeCode))
-    .map(({ node, depth }) => ({
-      value: node.treeCode,
-      label: `${'\u00a0\u00a0'.repeat(depth)}${depth ? '└ ' : ''}${node.name}`,
-    }));
 
   const query = useCallback((overrides: QueryParams = {}): QueryParams => ({
     // 分组子树是业务参数（要展开成 group_id 集合），其余一律列筛选 + `_keyword`。
@@ -411,19 +335,24 @@ export default function TargetsPage() {
     <div className="flex h-full min-h-0 flex-col">
       <PageHeader
         title="拨测目标"
-        subtitle="按分组子树管理协议、探测策略与最新状态；立即执行会写历史，试跑不会。"
-        actions={<Button variant="primary" icon={<Plus size={14} />} onClick={() => openCreate()}>新建目标</Button>}
+        subtitle="按分组子树管理协议、探测策略与最新状态；分组维护在同页「目标分组」页签中。"
+        actions={tab === 'targets' ? <Button variant="primary" icon={<Plus size={14} />} onClick={() => openCreate()}>新建目标</Button> : undefined}
       />
-      <div className="flex min-h-0 flex-1 gap-3">
-        <aside className="hidden w-60 shrink-0 flex-col rounded-[14px] border border-line bg-surface p-2 shadow-panel lg:flex">
-          <div className="flex items-center justify-between gap-1 px-2 py-1.5">
-            <span className="text-[12px] font-semibold text-ink">目标分组</span>
-            <div className="flex items-center">
-              <Button size="xs" variant="ghost" icon={<Plus size={12} />} onClick={() => openGroupCreate()}
-                aria-label="新建根分组" title="新建根分组" />
-              <Button size="xs" variant="ghost" icon={<RefreshCw size={12} />} onClick={() => void loadGroups()}
-                aria-label="刷新分组" title="刷新分组" />
-            </div>
+      <TabBar
+        ariaLabel="拨测目标视图"
+        className="mb-3"
+        items={[
+          { key: 'targets', label: '拨测目标' },
+          { key: 'groups', label: '目标分组' },
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
+      <div className={cn('flex min-h-0 flex-1 gap-3', tab === 'targets' ? 'flex' : 'hidden')}>
+        <aside className="hidden w-56 shrink-0 flex-col rounded-[14px] border border-line bg-surface p-2 shadow-panel lg:flex">
+          <div className="flex items-center justify-between px-2 py-1.5">
+            <span className="text-[12px] font-semibold text-ink">分组</span>
+            <Button size="xs" variant="ghost" icon={<RefreshCw size={12} />} onClick={() => void loadGroups()} aria-label="刷新分组" />
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
             <button type="button" onClick={() => selectTree('')}
@@ -435,36 +364,15 @@ export default function TargetsPage() {
               未分组
             </button>
             {flatGroups.map(({ node, depth }) => (
-              <div key={node.id}>
-                <div role="button" tabIndex={0} title={node.remark ?? node.name}
-                  onClick={() => selectTree(node.treeCode, node.id)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault();
-                      selectTree(node.treeCode, node.id);
-                    }
-                  }}
-                  className={`group flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12px] ${treeCode === node.treeCode ? 'bg-accent-soft font-medium text-accent' : 'text-ink-soft hover:bg-sunken'}`}
-                  style={{ paddingLeft: 8 + depth * 14 }}>
-                  <span className="min-w-0 truncate">{node.name}</span>
-                  <span className="flex shrink-0 items-center gap-1">
-                    <span className={treeCode === node.treeCode ? 'text-[10.5px] text-accent' : 'text-[10.5px] text-muted'}>{node.totalTargetCount}</span>
-                    <span className="flex items-center opacity-0 transition-opacity group-hover:opacity-100">
-                      <Button size="xs" variant="ghost" icon={<Plus size={11} />} className="h-5 w-5 px-0"
-                        aria-label={`在「${node.name}」下新建子分组`} title="新建子分组"
-                        onClick={(event) => { event.stopPropagation(); openGroupCreate(node.treeCode); }} />
-                      <Button size="xs" variant="ghost" icon={<Pencil size={11} />} className="h-5 w-5 px-0"
-                        aria-label={`编辑「${node.name}」`} title="编辑分组"
-                        onClick={(event) => { event.stopPropagation(); openGroupEdit(node); }} />
-                      <Button size="xs" variant="ghost" icon={<Trash2 size={11} />} className="h-5 w-5 px-0 text-danger hover:bg-danger-soft"
-                        aria-label={`删除「${node.name}」`} title="删除分组"
-                        onClick={(event) => { event.stopPropagation(); removeGroup(node); }} />
-                    </span>
-                  </span>
-                </div>
-              </div>
+              <button key={node.id} type="button" title={node.remark ?? node.name}
+                onClick={() => selectTree(node.treeCode, node.id)}
+                className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-[12px] ${treeCode === node.treeCode ? 'bg-accent-soft font-medium text-accent' : 'text-ink-soft hover:bg-sunken'}`}
+                style={{ paddingLeft: 8 + depth * 14 }}>
+                <span className="min-w-0 truncate">{node.name}</span>
+                <span className="shrink-0 text-[10.5px] text-muted">{node.totalTargetCount}</span>
+              </button>
             ))}
-            {!groups.length && !groupsError && <p className="px-2 py-4 text-[11.5px] text-muted">暂无分组，点击右上角 + 新建根分组。</p>}
+            {!groups.length && !groupsError && <p className="px-2 py-4 text-[11.5px] text-muted">暂无分组，可到「目标分组」页签创建。</p>}
             {groupsError && <p className="px-2 py-3 text-[11.5px] leading-relaxed text-danger">{groupsError}</p>}
           </div>
         </aside>
@@ -554,25 +462,9 @@ export default function TargetsPage() {
         </section>
       </div>
 
-      {(groupCreating || groupEditing) && (
-        <Modal open title={groupEditing ? `编辑分组 · ${groupEditing.name}` : '新建目标分组'} onCancel={closeGroupEditor}
-          onOk={() => void submitGroup()} okText={groupEditing ? '保存' : '创建'} confirmLoading={groupSaving}>
-          <Form form={groupForm} layout="vertical">
-            <Form.Item name="name" label="分组名称" rules={[{ required: true, whitespace: true, message: '请填写分组名称' }, { max: 50, message: '不能超过 50 个字符' }]}>
-              <Input maxLength={50} placeholder="如 华东机房" />
-            </Form.Item>
-            <Form.Item name="parentCode" label="父分组" extra={groupEditing ? '修改父分组会移动整棵子树；不能移动到自身或自己的子孙下。' : '留空表示根分组。'}>
-              <CompatSelect
-                placeholder="根分组（留空）"
-                options={parentOptions}
-              />
-            </Form.Item>
-            <Form.Item name="remark" label="备注" rules={[{ max: 200, message: '不能超过 200 个字符' }]}>
-              <Input.TextArea rows={3} maxLength={200} />
-            </Form.Item>
-          </Form>
-        </Modal>
-      )}
+      <div className={cn('min-h-0 flex-1 flex-col', tab === 'groups' ? 'flex' : 'hidden')}>
+        <GroupManager onChanged={() => { void loadGroups(); page.reload(); }} />
+      </div>
 
       {formOpen && (
         <TargetForm
