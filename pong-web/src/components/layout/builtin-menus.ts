@@ -4,7 +4,6 @@ import type { AdmMenuContract } from "@/lib/adm-contract";
 export const BUILTIN_MENUS: AdmMenuContract[] = [
   ["001", "overview", "概览", "/", "gauge"],
   ["002", "targets", "拨测目标", "/targets", "radio-tower"],
-  ["003", "groups", "目标分组", "/groups", "folder-tree"],
   ["004", "runs", "运行记录", "/runs", "history"],
   ["005", "notify", "通知设置", "/notify", "bell"],
 ].map(([treeCode, code, name, path, icon]) => ({

@@ -5,6 +5,7 @@ import {
   PAGE_COMPONENTS,
   PAGE_PERM_EXCEPTIONS,
   PAGE_PERMS,
+  LEGACY_PATH_REDIRECTS,
   STATIC_ROUTES,
   isRegisteredComponent,
   resolveComponent,
@@ -23,9 +24,9 @@ describe("pong 页面 registry / 菜单 / URN", () => {
       expect(isRegisteredComponent(menu.cp)).toBe(true);
     }
     expect(Object.keys(PAGE_COMPONENTS).sort()).toEqual([
-      "groups", "notify", "overview", "runs", "targets",
+      "notify", "overview", "runs", "targets",
     ]);
-    expect(STATIC_ROUTES.map((route) => route.path).sort()).toEqual(["groups", "notify", "runs", "targets"]);
+    expect(STATIC_ROUTES.map((route) => route.path).sort()).toEqual(["notify", "runs", "targets"]);
     for (const route of STATIC_ROUTES) expect(resolveComponent(route.component)).toBeTruthy();
   });
 
@@ -39,9 +40,12 @@ describe("pong 页面 registry / 菜单 / URN", () => {
       expect(routes.has(urn), `${component} ${urn}`).toBe(true);
     }
     expect(PAGE_PERMS.targets).toBe("GET:/pong/target/page-by-group");
-    expect(PAGE_PERMS.groups).toBe("GET:/pong/group/tree");
     expect(PAGE_PERMS.runs).toBe("GET:/pong/target/runs");
     expect(PAGE_PERM_EXCEPTIONS.notify).toContain("msg-svr");
+  });
+
+  it("旧分组地址重定向到目标页", () => {
+    expect(LEGACY_PATH_REDIRECTS["/groups"]).toBe("/targets");
   });
 
   it("manifest 与 PAGE_COMPONENTS 一致（需先运行 pnpm manifest）", () => {

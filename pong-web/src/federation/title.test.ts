@@ -17,7 +17,6 @@ describe("pong 联邦标题", () => {
 
   it("覆盖全部菜单、详情子路径和个人中心", () => {
     expect(titleOfPath("/targets/123", BUILTIN_MENUS)).toBe("拨测目标");
-    expect(titleOfPath("/groups", BUILTIN_MENUS)).toBe("目标分组");
     expect(titleOfPath("/notify", [])).toBe("通知设置");
     expect(titleOfPath("/runs", [])).toBe("运行记录");
     expect(titleOfPath("/profile", [])).toBe("个人中心");

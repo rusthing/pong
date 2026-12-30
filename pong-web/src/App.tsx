@@ -184,6 +184,9 @@ export function AppRoutes() {
       <Route element={<RequireAuth><AppShell /></RequireAuth>}>
         <Route index element={indexElement} />
         <Route path="profile" element={<ProfilePage />} />
+        {Object.entries(LEGACY_PATH_REDIRECTS).map(([from, to]) => (
+          <Route key={from} path={from.replace(/^\//, "")} element={<Navigate to={to} replace />} />
+        ))}
         {menuRoutes.map(({ path, menu }) => (
           <Route key={menu.id} path={path} element={renderMenu(menu)} />
         ))}
@@ -198,9 +201,6 @@ export function AppRoutes() {
             />
           );
         })}
-        {Object.entries(LEGACY_PATH_REDIRECTS).map(([from, to]) => (
-          <Route key={from} path={from.replace(/^\//, "")} element={<Navigate to={to} replace />} />
-        ))}
         <Route path="*" element={fallback} />
       </Route>
       <Route path="*" element={<NotFoundPage />} />

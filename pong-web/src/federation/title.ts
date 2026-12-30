@@ -10,7 +10,6 @@ const STATIC_TITLES: Record<string, string> = {
 const LOCAL_TITLES: Record<string, string> = {
   overview: "概览",
   targets: "拨测目标",
-  groups: "目标分组",
   notify: "通知设置",
   runs: "运行记录",
 };

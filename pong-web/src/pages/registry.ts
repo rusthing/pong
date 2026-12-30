@@ -1,7 +1,6 @@
 import type { ComponentType } from "react";
 import Dashboard from "@/pages/Dashboard";
 import TargetPage from "@/pages/targets";
-import GroupPage from "@/pages/groups";
 import NotifyPage from "@/pages/notify";
 import RunPage from "@/pages/runs";
 
@@ -9,7 +8,6 @@ import RunPage from "@/pages/runs";
 export const PAGE_COMPONENTS: Record<string, ComponentType> = {
   overview: Dashboard,
   targets: TargetPage,
-  groups: GroupPage,
   runs: RunPage,
   notify: NotifyPage,
 };
@@ -18,7 +16,6 @@ export const PAGE_COMPONENTS: Record<string, ComponentType> = {
 export const PAGE_PERMS: Record<string, string> = {
   overview: "GET:/pong/target/overview",
   targets: "GET:/pong/target/page-by-group",
-  groups: "GET:/pong/group/tree",
   runs: "GET:/pong/target/runs",
 };
 
@@ -30,13 +27,15 @@ export const PAGE_PERM_EXCEPTIONS: Record<string, string> = {
 /** 后端菜单未及时下发时仍保留直达入口；path 为去掉前导斜杠的路由。 */
 export const STATIC_ROUTES: Array<{ path: string; component: string }> = [
   { path: "targets", component: "targets" },
-  { path: "groups", component: "groups" },
   { path: "runs", component: "runs" },
   { path: "notify", component: "notify" },
 ];
 
 export const LEGACY_COMPONENT_ALIASES: Record<string, string> = {};
-export const LEGACY_PATH_REDIRECTS: Record<string, string> = {};
+/** 目标分组已并入拨测目标页，旧地址回落到目标页。 */
+export const LEGACY_PATH_REDIRECTS: Record<string, string> = {
+  "/groups": "/targets",
+};
 
 export function resolveComponent(component?: string): ComponentType | undefined {
   if (!component) return undefined;
