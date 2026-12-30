@@ -176,7 +176,7 @@ export default function TargetsPage() {
       render: (value: Id | null) => value && Number(value) > Date.now() ? <span className="text-warn">{formatMs(value)}</span> : '—',
     },
     {
-      title: '启用', dataIndex: 'enabled', filter: { field: 'enabled', type: 'boolean', required: true },
+      title: '启用', dataIndex: 'enabled', fixed: 'right', toggle: {}, filter: { field: 'enabled', type: 'boolean', required: true },
       render: (value: boolean, row) => <Switch size="sm" checked={value} disabled={busyId === row.id} label={value ? '已启用' : '已停用'}
         onChange={(next) => void toggleEnabled(row, next)} />,
     },
