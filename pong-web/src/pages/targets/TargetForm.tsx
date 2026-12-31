@@ -18,7 +18,7 @@ import {
   toNumber,
 } from '@/dic';
 import { flattenGroups } from '@/lib/group-tree';
-import { Button, Checkbox, Field, Input, Select, Textarea } from '@/components/ui/primitives';
+import { Button, Checkbox, Field, Input, NumberInput as KitNumberInput, Select, Textarea } from '@/components/ui/primitives';
 import { DateTimeInput } from '@/components/ui/date-time-input';
 import { useToast } from '@/components/ui/overlay';
 import { Alert, Modal } from '@/components/ui/compat';
@@ -130,6 +130,7 @@ function parseTags(text: string): string | null {
   return Object.keys(result).length ? JSON.stringify(result) : null;
 }
 
+/** 数值输入兼容旧调用方：对外仍收发字符串，草稿与小数中间态由共用 NumberInput 承载。 */
 function NumberInput({
   value,
   onChange,
@@ -145,15 +146,15 @@ function NumberInput({
   step?: number;
   placeholder?: string;
 }) {
+  const parsed = typeof value === 'string' ? (value.trim() === '' ? null : Number(value)) : (value ?? null);
   return (
-    <Input
-      type="number"
-      value={value ?? ''}
+    <KitNumberInput
+      value={parsed !== null && Number.isFinite(parsed) ? parsed : null}
       min={min}
       max={max}
       step={step}
       placeholder={placeholder}
-      onChange={(event) => onChange(event.target.value)}
+      onChange={(next) => onChange(next === null ? '' : String(next))}
     />
   );
 }
