@@ -144,10 +144,10 @@ export function NotifyTargets() {
     });
   };
 
-  /** 该目标类别的默认渠道：目标没单独指定渠道时，msg 投递就按这几条走（只认显式标了默认的，可多条） */
+  /** 该目标类别的默认渠道：消息目标没单独指定渠道时，msg 投递就按该类别默认渠道集里的全部绑定走（可多条） */
   const defaultChannelsOf = (categoryId: string) => {
     const defaults = categoryChannels
-      .filter((row) => String(row.targetCategoryId) === String(categoryId) && row.isDefault)
+      .filter((row) => String(row.targetCategoryId) === String(categoryId))
       .map((row) => String(row.channelId));
     return [...new Set(defaults)];
   };

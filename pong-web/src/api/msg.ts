@@ -37,12 +37,11 @@ export interface MsgChannelRow {
   enabled: boolean;
 }
 
-/** 目标类别绑定的渠道（决定新增目标时的默认渠道） */
+/** 目标类别绑定的渠道（默认渠道集：每一条都是该类别的默认渠道） */
 export interface MsgTargetCategoryChannelRow {
   id: Id;
   targetCategoryId: Id;
   channelId: Id;
-  isDefault: boolean;
 }
 
 /** 消息目标 */
